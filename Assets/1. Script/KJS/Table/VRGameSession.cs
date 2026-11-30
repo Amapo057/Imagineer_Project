@@ -24,7 +24,7 @@ public static class VRGameSession
     private static bool usesTrackedDeck;
     internal static event System.Action<PlayerSide, int> PhysicalFatigueApplied;
 
-    private static void CreateGame(PlayerSide firstPlayer, bool trackDeck = false)
+    private static void CreateGame(PlayerSide firstPlayer, bool trackDeck = false, int startingMana = 1)
     {
         usedPhysicalSpells.Clear();
         System.Array.Clear(pendingDraws, 0, 2);
@@ -64,6 +64,17 @@ public static class VRGameSession
             }
             ApplyConfirmedFatigue(side);
         };
+        if (startingMana > 1)
+        {
+            var game = instance;
+            game.State.OnPhaseEnter += phase =>
+            {
+                if (phase != TurnPhase.TurnStart || game.State.CurrentPlayer != firstPlayer) return;
+                var board = game.Board.GetBoard(firstPlayer);
+                board.maxCost = Mathf.Min(board.maxCost + startingMana - 1, GameRules.MaxCost);
+                board.currentCost = board.maxCost;
+            };
+        }
         instance.StartGame(firstPlayer);
         coin = new KJH.Balancing.SecondPlayerCoin(instance);
     }
@@ -175,11 +186,11 @@ public static class VRGameSession
     // 등)를 네트워크가 정한 진짜 선공 쪽으로 다시 맞춤 — 안 그러면 호스트/클라이언트 양쪽이
     // "누가 선공인지"를 다르게 알고 있어서 코스트 공식(선공 1,2,3.. / 후공 2,2,3..)이 서로 어긋남.
     // 네트워크가 안 붙은 솔로 플레이에서는 이 메서드가 호출되지 않으므로 기존 동작 그대로임.
-    public static void ApplyNetworkFirstPlayer(PlayerSide firstPlayer, bool trackDeck = false)
+    public static void ApplyNetworkFirstPlayer(PlayerSide firstPlayer, bool trackDeck = false, int startingMana = 1)
     {
         // A network start is a fresh match; retain no costs or lanes from the
         // provisional solo start or a previous round.
-        CreateGame(firstPlayer, trackDeck);
+        CreateGame(firstPlayer, trackDeck, startingMana);
     }
 
     // 재대결(재시작) 전용 - GameManager.StartGame()은 턴/선공만 다시 정하고 라인에 놓인 카드나
@@ -187,8 +198,8 @@ public static class VRGameSession
     // 게임을 만들려면 인스턴스 자체를 새로 만들어야 함. GameHUDController.OnRematchButtonClicked
     // /OnRematchReceived에서 호출함 - 네트워크 연결 중이면 이후 ApplyNetworkFirstPlayer로 바로
     // 다시 호출되어 선공이 올바르게 재조정됨(일단 Me로 시작해두는 이유는 솔로 플레이와 동일)
-    public static void ResetGame(bool trackDeck = false)
+    public static void ResetGame(bool trackDeck = false, int startingMana = 1)
     {
-        CreateGame(PlayerSide.Me, trackDeck);
+        CreateGame(PlayerSide.Me, trackDeck, startingMana);
     }
 }

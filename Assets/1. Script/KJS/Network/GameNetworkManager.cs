@@ -76,6 +76,7 @@ public class GameNetworkManager : MonoBehaviour
     public void EnableGameplayReadiness() => waitForGameplayReady = true;
 
     internal bool HasStartSceneRound => startSceneRound != null;
+    internal bool StartSceneReturnPending { get; private set; }
 
     internal void EnableStartSceneFlow()
     {
@@ -99,6 +100,7 @@ public class GameNetworkManager : MonoBehaviour
     private void OpenStartSceneRound(string round, PlayerSide first)
     {
         startSceneRound = round;
+        StartSceneReturnPending = false;
         startSceneFirstPlayer = first;
         OnLoadMainGameReceived?.Invoke();
     }
@@ -107,6 +109,7 @@ public class GameNetworkManager : MonoBehaviour
     {
         SetGameplayReady(false);
         startSceneRound = null;
+        StartSceneReturnPending = false;
         localGameplayReady = false;
         peerGameplayReady = false;
         gameplayStarted = false;
@@ -482,7 +485,9 @@ public class GameNetworkManager : MonoBehaviour
                 if (parts.Length <= 2)
                     Queue(id, () =>
                     {
-                        if (IsCurrentRound(parts.Length == 2 ? parts[1] : null)) OnLoadStartSceneReceived?.Invoke();
+                        if (!IsCurrentRound(parts.Length == 2 ? parts[1] : null)) return;
+                        StartSceneReturnPending = true;
+                        OnLoadStartSceneReceived?.Invoke();
                     });
                 break;
             case NetMsg.GameplayReady:

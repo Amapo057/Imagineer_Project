@@ -16,7 +16,7 @@ MonoBehaviour:
   cardName: "\ub9c8\ubc95-\uc218\ud638\uc758\ucd95\ubcf5"
   cardType: 1
   cardClass: {fileID: 0}
-  description: "영웅 체력 4 회복 + 카드 1장 드로우"
+  description: "내 영웅의 체력을 4 회복하고 카드 한 장을 뽑습니다."
   cost: 1
   attack: 0
   health: 0

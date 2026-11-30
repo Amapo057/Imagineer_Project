@@ -196,8 +196,8 @@ MonoBehaviour:
       m_Calls: []
   m_text: 0
   m_isRightToLeft: 0
-  m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
-  m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
+  m_fontAsset: {fileID: 11400000, guid: d50ae96bd2b7142a886324db05fda06f, type: 2}
+  m_sharedMaterial: {fileID: 5798889471940450436, guid: d50ae96bd2b7142a886324db05fda06f, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -483,8 +483,8 @@ MonoBehaviour:
       m_Calls: []
   m_text: 0
   m_isRightToLeft: 0
-  m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
-  m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
+  m_fontAsset: {fileID: 11400000, guid: d50ae96bd2b7142a886324db05fda06f, type: 2}
+  m_sharedMaterial: {fileID: 5798889471940450436, guid: d50ae96bd2b7142a886324db05fda06f, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -828,6 +828,7 @@ MonoBehaviour:
   attackBackground: {fileID: 3254174146532008062}
   healthBackground: {fileID: 802042327232078053}
   statsAnimator: {fileID: 2197610068664005262}
+  attackBuffArrowSprite: {fileID: 21300000, guid: 2ff362c7bbeb84f409c75469ef11ed47, type: 3}
 --- !u!1 &9216296524331687652
 GameObject:
   m_ObjectHideFlags: 0

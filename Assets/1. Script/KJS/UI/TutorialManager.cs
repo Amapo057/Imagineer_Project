@@ -1,80 +1,233 @@
 using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
-using UnityEngine.UI;
 
 public sealed class TutorialManager : MonoBehaviour
 {
+    [SerializeField] private CanvasGroup markerPanel;
+    [SerializeField] private CanvasGroup tutorialPanel;
     [SerializeField] private TMP_Text label;
     [SerializeField] private TMP_Text healthLabel;
-    [SerializeField] private Button endGameButton;
     [SerializeField] private ProductionGameController session;
+    [SerializeField] private DetailModeManager cardDetails;
+    [SerializeField] private Transform previewPoint;
+    [SerializeField] private RectTransform arrowTemplate;
+    [SerializeField] private Transform deckPoint;
+    [SerializeField] private Transform[] fieldPoints;
+    [SerializeField] private Transform turnButtonPoint;
     [SerializeField, Min(0.01f)] private float fadeDuration = 0.3f;
+    [SerializeField] private bool shortTutorial;
 
-    private const string MarkerHint = "중앙 0번 마커를 바라봐 주세요";
-    private const string DrawHint = "카드를 6장 뽑으세요\n한장씩 뽑아주세요";
-    private const string PlaceHint = "원하는 자리에 카드를 배치해주세요";
-    private const string WeaponHint = "무기가 착용되었습니다.\n주먹을 쥐어 무기를 소환해 공격하세요";
+    private const float TipDuration = 3f;
+    private const string DeckHint = "카드 덱의 위치를 조정해주세요";
+    private const string InspectHint = "카드를 얼굴에 가까이하면 카드의 능력을 볼 수 있습니다";
+    private const string DrawHint = "카드를 6장 뽑으세요\n카드는 한장씩 뽑아주세요";
+    private const string PlaceHint = "오른쪽 아래 코스트를 확인 후 카드를 필드에 배치해 주세요\n카드를 냈거나, 낼 카드가 없다면 턴 종료 버튼을 눌러주세요";
+    private const string WeaponHint = "주황색 카드는 무기를 착용합니다\n주먹을 쥐면 무기가 착용되고 상대 하수인을 때려 공격할 수 있습니다";
+    private const string SpellHint = "마법카드는 하수인을 소환하지 않고, 특수 능력이 작동합니다";
+    private const string TurnDrawHint = "매 턴 시작시 카드를 한 장 뽑습니다";
+    private const string ShortPlaceHint = "원하는 카드를 필드에 배치해주세요";
+    private const string ShortEndTurnHint = "턴 종료 버튼을 눌러주세요";
+
+    private enum Intro { Deck, Inspect, Draw, Play }
+    private Intro intro;
+    private float introTime;
+    private float spellTime;
     private GameNetworkManager network;
     private GameManager match;
-    private bool placedCard;
+    private DeckManager deck;
+    private Transform viewer;
+    private TutorialArrow deckArrow;
+    private TutorialArrow[] fieldArrows;
+    private TutorialArrow turnArrow;
+    private RectTransform preview;
+    private int previewCardId;
+    private bool panelAligned;
+    private bool endedFirstTurn;
+    private bool weaponUsed;
+    private bool spellSeen;
+    private bool waitingForTurnDraw;
+    private int confirmedAtTurnStart;
     private bool returningToStart;
-    private float visibleAlpha;
     private string resultHint = "";
 
-    void Awake()
+    private void Awake()
     {
-        visibleAlpha = label.alpha;
-        label.alpha = 0f;
-        endGameButton.gameObject.SetActive(false);
+        if (tutorialPanel == null) return;
+        tutorialPanel.alpha = 0f;
+        viewer = session.seating.head.transform;
+        deck = session.Deck;
+        if (!shortTutorial)
+        {
+            preview = cardDetails.CreateTutorialCard(previewPoint);
+            preview.gameObject.SetActive(false);
+            deckArrow = new TutorialArrow(arrowTemplate, transform, deckPoint, 0f);
+        }
+        turnArrow = new TutorialArrow(arrowTemplate, transform, turnButtonPoint, 0.05f, red: true);
+        fieldArrows = new TutorialArrow[fieldPoints.Length];
+        for (int i = 0; i < fieldPoints.Length; i++)
+            fieldArrows[i] = new TutorialArrow(arrowTemplate, transform, fieldPoints[i], 0.05f);
     }
 
-    void Start()
+    private void Start()
     {
         network = session.Network;
         network.OnLoadStartSceneReceived += LoadStartScene;
+        if (network.StartSceneReturnPending) LoadStartScene();
+        if (!shortTutorial && deck != null) deck.CardDrawn += OnCardDrawn;
     }
 
-    void Update()
+    private void Update() => Tick(Time.unscaledDeltaTime);
+
+    private void Tick(float delta)
     {
-        if (returningToStart) return;
+        if (returningToStart || tutorialPanel == null) return;
         var game = session.Game;
-        if (match != game)
+        Bind(game);
+        if (healthLabel != null)
         {
-            if (match != null) match.OnGameOver -= CaptureResult;
-            match = game;
-            match.OnGameOver += CaptureResult;
-            placedCard = false;
-            resultHint = "";
+            int health = session.TableFeedback?.DisplayedHeroHealth(PlayerSide.Me) ?? game.Board.me.HeroHealth;
+            healthLabel.SetText("체력: {0}", health);
         }
 
-        int health = session.TableFeedback?.DisplayedHeroHealth(PlayerSide.Me) ?? game.Board.me.HeroHealth;
-        healthLabel.SetText("체력: {0}", health);
-        bool finished = game.IsGameOver && !session.CombatPlaying;
-        if (endGameButton.gameObject.activeSelf != finished)
-            endGameButton.gameObject.SetActive(finished);
-        FadeTo(finished ? resultHint : game.IsGameOver ? "" : GetHint(game), Time.unscaledDeltaTime);
+        float fadeStep = delta / fadeDuration;
+        if (!session.anchor.IsReady) return;
+        markerPanel.alpha = Mathf.MoveTowards(markerPanel.alpha, 0f, fadeStep);
+        if (markerPanel.alpha > 0f) return;
+        if (markerPanel.gameObject.activeSelf) markerPanel.gameObject.SetActive(false);
+        if (!session.seating.IsReady) return;
+        if (!panelAligned)
+        {
+            panelAligned = true;
+            if (session.seating.PositiveSide) tutorialPanel.transform.Rotate(0f, 180f, 0f, Space.Self);
+        }
+
+        if (shortTutorial)
+        {
+            TickShortTutorial(game, fadeStep);
+            return;
+        }
+
+        if (waitingForTurnDraw && VRGameSession.ConfirmedPhysicalDraws(PlayerSide.Me) > confirmedAtTurnStart)
+            waitingForTurnDraw = false;
+
+        if (intro == Intro.Deck && deck.HasVisibleCardInSlot(session.Database)) intro = Intro.Inspect;
+        if (intro == Intro.Play && game.Board.me.ownTurnCount >= 2 && !spellSeen)
+            foreach (int id in deck.HeldCards) OnCardDrawn(id);
+
+        bool firstPlayTurn = !game.IsGameOver && intro == Intro.Play && session.CanAct && !endedFirstTurn;
+        bool placing = firstPlayTurn && !deck.HasPlayedCard;
+        bool turnDraw = !game.IsGameOver && waitingForTurnDraw && game.State.CurrentPlayer == PlayerSide.Me;
+        string hint = GetHint(game, placing, turnDraw);
+
+        UpdatePreview(hint == PlaceHint);
+        bool wasFullyVisible = label.text == hint && tutorialPanel.alpha == 1f;
+        FadeTo(hint, fadeStep);
+        if (wasFullyVisible)
+        {
+            if ((intro == Intro.Inspect && hint == InspectHint) || (intro == Intro.Draw && hint == DrawHint))
+            {
+                introTime += delta;
+                if (introTime >= TipDuration)
+                {
+                    intro = intro == Intro.Inspect ? Intro.Draw : Intro.Play;
+                    introTime = 0f;
+                }
+            }
+            if (hint == SpellHint) spellTime += delta;
+        }
+
+        // Keep the recommendation and field arrows visible for their fade-out.
+        preview.gameObject.SetActive(tutorialPanel.alpha > 0f && label.text == PlaceHint);
+        deckArrow.Tick(!game.IsGameOver && (intro == Intro.Deck || turnDraw), viewer, fadeStep);
+        foreach (var arrow in fieldArrows) arrow.Tick(placing, viewer, fadeStep);
+        turnArrow.Tick(firstPlayTurn, viewer, fadeStep);
     }
 
-    private string GetHint(GameManager game)
+    private void TickShortTutorial(GameManager game, float fadeStep)
     {
-        if (session.anchor != null && !session.anchor.IsReady) return MarkerHint;
-        if (!session.Ready) return DrawHint;
+        bool firstPlayTurn = session.CanAct && !endedFirstTurn;
+        bool playedCard = deck.HasPlayedCard;
+        string hint = firstPlayTurn ? (playedCard ? ShortEndTurnHint : ShortPlaceHint) : "";
+        if (game.IsGameOver && !session.CombatPlaying) hint = resultHint;
+        FadeTo(hint, fadeStep);
+        foreach (var arrow in fieldArrows) arrow.Tick(firstPlayTurn && !playedCard, viewer, fadeStep);
+        turnArrow.Tick(firstPlayTurn && playedCard, viewer, fadeStep);
+    }
 
-        if (!placedCard)
+    private string GetHint(GameManager game, bool placing, bool turnDraw)
+    {
+        if (game.IsGameOver) return session.CombatPlaying ? "" : resultHint;
+        if (intro == Intro.Deck) return DeckHint;
+        if (intro == Intro.Inspect) return InspectHint;
+        if (intro == Intro.Draw) return DrawHint;
+        if (!weaponUsed && session.PendingWeapons > 0) return WeaponHint;
+        if (placing) return PlaceHint;
+        if (turnDraw && game.Board.me.ownTurnCount == 2) return TurnDrawHint;
+        if (spellSeen && spellTime < TipDuration) return SpellHint;
+        return "";
+    }
+
+    private void UpdatePreview(bool needed)
+    {
+        if (!needed) return;
+        var recommend = session.Database.GetCardById(1);
+        foreach (int id in deck.HeldCards)
         {
-            foreach (var card in game.Board.me.lanes)
-            {
-                if (card == null) continue;
-                placedCard = true;
-                break;
-            }
+            var card = session.Database.GetCardById(id);
+            if (card == null || card.cardType != CardType.Unit || card.cost != 1) continue;
+            recommend = card;
+            break;
         }
+        if (recommend == null || recommend.cardId == previewCardId) return;
+        previewCardId = recommend.cardId;
+        cardDetails.PopulateCardFace(preview, recommend);
+    }
 
-        if (session.PendingWeapons > 0) return WeaponHint;
-        if (placedCard) return "";
-        if (VRGameSession.ConfirmedPhysicalDraws(PlayerSide.Me) < game.Rules.openingHand) return DrawHint;
-        return session.CanAct ? PlaceHint : "";
+    private void FadeTo(string hint, float fadeStep)
+    {
+        if (tutorialPanel.alpha == 0f && label.text != hint) label.text = hint;
+        float goal = label.text == hint && hint.Length > 0 ? 1f : 0f;
+        tutorialPanel.alpha = Mathf.MoveTowards(tutorialPanel.alpha, goal, fadeStep);
+    }
+
+    private void Bind(GameManager game)
+    {
+        if (match == game) return;
+        Unbind();
+        match = game;
+        resultHint = "";
+        endedFirstTurn = game.Board.me.ownTurnCount >= 2;
+        weaponUsed = spellSeen = waitingForTurnDraw = false;
+        spellTime = 0f;
+        match.OnGameOver += CaptureResult;
+        match.OnWeaponEquipped += OnWeaponUsed;
+        match.State.OnPhaseEnter += OnPhase;
+        OnPhase(TurnPhase.TurnStart);
+    }
+
+    private void OnPhase(TurnPhase phase)
+    {
+        if (match.State.CurrentPlayer != PlayerSide.Me) return;
+        if (phase == TurnPhase.EndTurn)
+        {
+            endedFirstTurn = true;
+            waitingForTurnDraw = false;
+        }
+        if (shortTutorial || phase != TurnPhase.TurnStart || match.Board.me.ownTurnCount < 2) return;
+        confirmedAtTurnStart = VRGameSession.ConfirmedPhysicalDraws(PlayerSide.Me);
+        waitingForTurnDraw = VRGameSession.PendingPhysicalDraws(PlayerSide.Me) > 0;
+    }
+
+    private void OnCardDrawn(int id)
+    {
+        if (match != null && match.Board.me.ownTurnCount >= 2 &&
+            session.Database.GetCardById(id)?.cardType == CardType.Spell) spellSeen = true;
+    }
+
+    private void OnWeaponUsed(PlayerSide side, int damage)
+    {
+        if (side == PlayerSide.Me) weaponUsed = true;
     }
 
     private void CaptureResult(PlayerSide? winner)
@@ -89,7 +242,7 @@ public sealed class TutorialManager : MonoBehaviour
 
     public void ReturnToStart()
     {
-        if (returningToStart || !session.Game.IsGameOver || session.CombatPlaying) return;
+        if (returningToStart) return;
         if (network.Connected) network.SendLoadStartScene();
         LoadStartScene();
     }
@@ -98,22 +251,23 @@ public sealed class TutorialManager : MonoBehaviour
     {
         if (returningToStart) return;
         returningToStart = true;
-        endGameButton.gameObject.SetActive(false);
         session.PrepareToLeave();
         VRGameSession.ResetGame();
         SceneManager.LoadScene(0);
     }
 
-    void OnDestroy()
+    private void Unbind()
     {
-        if (network != null) network.OnLoadStartSceneReceived -= LoadStartScene;
-        if (match != null) match.OnGameOver -= CaptureResult;
+        if (match == null) return;
+        match.OnGameOver -= CaptureResult;
+        match.OnWeaponEquipped -= OnWeaponUsed;
+        match.State.OnPhaseEnter -= OnPhase;
     }
 
-    private void FadeTo(string hint, float delta)
+    private void OnDestroy()
     {
-        if (label.alpha == 0f && label.text != hint) label.text = hint;
-        float goal = label.text == hint && hint.Length > 0 ? visibleAlpha : 0f;
-        label.alpha = Mathf.MoveTowards(label.alpha, goal, visibleAlpha * delta / fadeDuration);
+        if (network != null) network.OnLoadStartSceneReceived -= LoadStartScene;
+        if (!shortTutorial && deck != null) deck.CardDrawn -= OnCardDrawn;
+        Unbind();
     }
 }

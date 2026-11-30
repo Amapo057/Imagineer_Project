@@ -13,6 +13,8 @@ public sealed class ProductionSeating : MonoBehaviour
     [SerializeField] private Transform opponentDeck;
     [SerializeField] private Transform localMana;
     [SerializeField] private Transform opponentMana;
+    [SerializeField] private HeroHealthCrystal nearHealth;
+    [SerializeField] private HeroHealthCrystal farHealth;
     public bool IsReady { get; private set; }
     public bool PositiveSide { get; private set; }
     public static Vector3 SeatPosition(Vector3 position, bool positive) => positive ? new Vector3(position.x, position.y, -position.z) : position;
@@ -26,6 +28,8 @@ public sealed class ProductionSeating : MonoBehaviour
         {
             foreach (var item in localObjects) PlaceOnOppositeSide(item);
             foreach (var item in remoteObjects) PlaceOnOppositeSide(item);
+            nearHealth?.ShowSide(PlayerSide.Opponent);
+            farHealth?.ShowSide(PlayerSide.Me);
         }
         marker.LocalPlayerOnPositiveSide = PositiveSide;
         IsReady = true;

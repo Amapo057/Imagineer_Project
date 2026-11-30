@@ -80,7 +80,7 @@ public sealed class MultiplayerManager : MonoBehaviour
     void ReceiveSpell(int id, int lane)
     {
         if (cardDatabase != null)
-            VRGameSession.TryCastPhysicalSpell(cardDatabase.GetCardById(id), PlayerSide.Opponent, lane);
+            CastSpell(cardDatabase.GetCardById(id), PlayerSide.Opponent, lane, null);
     }
     void ReceiveDraw()
     {
@@ -104,7 +104,8 @@ public sealed class MultiplayerManager : MonoBehaviour
     void Disconnected() => OnLog?.Invoke("연결 끊김 - 재접속 시도 중");
     void ResetGame()
     {
-        VRGameSession.ResetGame(ProductionGameController.Current?.Deck != null);
+        var flow = ProductionGameController.Current;
+        VRGameSession.ResetGame(flow?.Deck != null, network.DeveloperMode ? flow?.DeveloperStartingMana ?? 1 : 1);
         OnLog?.Invoke("재대결 시작");
     }
 
@@ -142,14 +143,20 @@ public sealed class MultiplayerManager : MonoBehaviour
         OnLog?.Invoke("동전 사용: 이번 턴 코스트 +1");
     }
 
-    public bool TryUseSpell(int cardId, int lane = -1)
+    public bool TryUseSpell(int cardId, int lane = -1, Vector3? cardPosition = null)
     {
         if (VRGameSession.RequireNetwork && ProductionGameController.Current != null && !ProductionGameController.Current.CanAct) return false;
         if (!VRGameSession.NetworkPlayAllowed || cardDatabase == null ||
-            !VRGameSession.TryCastPhysicalSpell(cardDatabase.GetCardById(cardId), PlayerSide.Me, lane)) return false;
+            !CastSpell(cardDatabase.GetCardById(cardId), PlayerSide.Me, lane, cardPosition)) return false;
         if (network.Connected) network.SendSpellCast(cardId, lane);
         ProductionGameController.Current?.Deck?.RecordPlayedCard(cardId);
         return true;
+    }
+
+    private bool CastSpell(CardData card, PlayerSide side, int lane, Vector3? position)
+    {
+        var feedback = ProductionGameController.Current?.TableFeedback;
+        return feedback != null ? feedback.CastSpell(card, side, lane, position) : VRGameSession.TryCastPhysicalSpell(card, side, lane);
     }
 
     public void ConfirmDraw() => TryConfirmDraw();

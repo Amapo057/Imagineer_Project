@@ -12,7 +12,8 @@ public sealed class DeckManager : MonoBehaviour
     // 한 플레이어의 덱에는 같은 카드가 한 장만 있다. 앞뒷면은 동일한 cardId를 사용한다.
     private readonly HashSet<int> registeredCards = new();
     private readonly HashSet<int> drawnCards = new();
-    private readonly HashSet<int> pendingCards = new();
+    private readonly List<int> pendingCards = new();
+    private readonly List<int> heldCards = new();
     private GameManager match;
     private uint frameVersion;
 
@@ -21,6 +22,19 @@ public sealed class DeckManager : MonoBehaviour
         get { BindMatch(VRGameSession.Game); return registeredCards.Count; }
     }
     public int RemainingCount => VRGameSession.RemainingPhysicalDeck(PlayerSide.Me);
+    internal IReadOnlyList<int> HeldCards => heldCards;
+    internal bool HasPlayedCard { get; private set; }
+    internal event System.Action<int> CardDrawn;
+
+    internal bool HasVisibleCardInSlot(CardDatabase database)
+    {
+        if (deckSlot == null || marker == null || database == null) return false;
+        var bounds = new Bounds(deckSlot.center, deckSlot.size);
+        foreach (var card in marker.FrameMarkers)
+            if (card.cardId > 0 && bounds.Contains(deckSlot.transform.InverseTransformPoint(card.worldPosition)) &&
+                database.GetCardById(card.cardId) != null) return true;
+        return false;
+    }
 
     void Update()
     {
@@ -57,6 +71,8 @@ public sealed class DeckManager : MonoBehaviour
     {
         BindMatch(VRGameSession.Game);
         RecordDrawnCard(cardId, confirmHand: false);
+        heldCards.Remove(cardId);
+        HasPlayedCard = true;
     }
 
     void RecordDrawnCard(int cardId, bool confirmHand)
@@ -65,7 +81,7 @@ public sealed class DeckManager : MonoBehaviour
         if (drawnCards.Contains(cardId)) return;
         if (confirmHand)
         {
-            pendingCards.Add(cardId);
+            if (!pendingCards.Contains(cardId)) pendingCards.Add(cardId);
             ConfirmPendingCards();
             return;
         }
@@ -80,9 +96,10 @@ public sealed class DeckManager : MonoBehaviour
         while (pendingCards.Count > 0)
         {
             if (MultiplayerManager.Current == null || !MultiplayerManager.Current.TryConfirmDraw()) return;
-            int cardId = 0;
-            foreach (int pending in pendingCards) { cardId = pending; break; }
+            int cardId = pendingCards[0];
             RecordDrawnCard(cardId, confirmHand: false);
+            heldCards.Add(cardId);
+            CardDrawn?.Invoke(cardId);
         }
     }
 
@@ -93,6 +110,8 @@ public sealed class DeckManager : MonoBehaviour
         registeredCards.Clear();
         drawnCards.Clear();
         pendingCards.Clear();
+        heldCards.Clear();
+        HasPlayedCard = false;
         frameVersion = marker != null ? marker.FrameVersion : 0;
     }
 

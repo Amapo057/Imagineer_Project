@@ -16,7 +16,7 @@ MonoBehaviour:
   cardName: "\uC545\uB9C8-\uC544\uD2B8\uB85D\uC2A4"
   cardType: 0
   cardClass: {fileID: 0}
-  description: "\uB4F1\uC7A5 \uC2DC \uCE74\uB4DC 1\uC7A5 \uB4DC\uB85C\uC6B0"
+  description: "카드 한 장을 뽑습니다."
   cost: 1
   attack: 1
   health: 1

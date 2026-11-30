@@ -12,12 +12,14 @@ public sealed class ProductionGameController : MonoBehaviour
     public ProductionSeating seating;
     [field: SerializeField] public DeckManager Deck { get; private set; }
     [SerializeField] private CardData developerWeaponTarget;
+    [SerializeField, Range(1, GameRules.MaxCost)] private int developerStartingMana = 1;
     public bool waitForPeerScene;
     public bool useExistingSlotVisuals;
     public static ProductionGameController Current { get; private set; }
     public bool HardwareReady => (detector == null || detector.CameraReady) && (anchor == null || anchor.IsReady) && (seating == null || seating.IsReady);
     public GameNetworkManager Network { get; private set; }
     public GameManager Game => VRGameSession.Game;
+    internal int DeveloperStartingMana => developerStartingMana;
     internal ProductionTableFeedback TableFeedback { get; set; }
     public bool CombatPlaying => TableFeedback != null && TableFeedback.IsPlaying;
     public bool Ready { get; private set; }
@@ -84,7 +86,7 @@ public sealed class ProductionGameController : MonoBehaviour
     {
         if (Network.DeveloperMode)
         {
-            VRGameSession.ApplyNetworkFirstPlayer(PlayerSide.Me, Deck != null);
+            VRGameSession.ApplyNetworkFirstPlayer(PlayerSide.Me, Deck != null, DeveloperStartingMana);
             OnStarted(PlayerSide.Me);
         }
         if (!useExistingSlotVisuals) return;
@@ -136,14 +138,14 @@ public sealed class ProductionGameController : MonoBehaviour
     public void UseCoin() { if (CanAct) MultiplayerManager.Current.UseCoin(); }
     public void ConfirmDraw() { if (HardwareReady && Ready && (Network.Connected || Network.DeveloperMode) && !CombatPlaying) MultiplayerManager.Current.ConfirmDraw(); }
     public void Rematch() { if (!Ready || (!Network.Connected && !Network.DeveloperMode) || CombatPlaying) return; MultiplayerManager.Current.Rematch(); if (Network.DeveloperMode) OnStarted(PlayerSide.Me); else OnReset(); }
-    public bool TryPlacePhysicalCard(int id, int lane)
+    public bool TryPlacePhysicalCard(int id, int lane, Vector3? cardPosition = null)
     {
         if (!CanAct) { LastAction = ReadinessHint.Length > 0 ? ReadinessHint : Game.IsGameOver ? "게임이 끝났습니다. 재대결을 선택해 주세요." : "상대 턴입니다. 내 턴에 카드를 놓아 주세요."; return false; }
         var data = Database.GetCardById(id);
         if (data == null || lane < 0 || lane >= GameRules.LaneCount) return false;
         if (data.cardType == CardType.Spell)
         {
-            bool cast = MultiplayerManager.Current.TryUseSpell(id);
+            bool cast = MultiplayerManager.Current.TryUseSpell(id, lane, cardPosition);
             LastAction = cast ? data.cardName + " 사용" : "이미 사용한 마법이거나 코스트가 부족합니다.";
             return cast;
         }

@@ -10,7 +10,11 @@ namespace KJH.Characters
         public AnimationClip attackClip;
         public AnimationClip hitClip;
         [SerializeField] Transform hitRecoil;
-        readonly Queue<bool> pending = new Queue<bool>();
+        [SerializeField, Tooltip("Move in from behind and below the slot when summoned.")]
+        bool moveOnSummon = true;
+        internal bool MoveOnSummon => moveOnSummon;
+        readonly Queue<(bool hit, int? attackPower)> pending = new Queue<(bool, int?)>();
+        MinionAttackSound sound;
         Coroutine playback;
         Quaternion recoilRestRotation;
         bool recoiling;
@@ -22,14 +26,16 @@ namespace KJH.Characters
 
         [ContextMenu("Preview/Attack")]
         public void Attack() => Enqueue(false);
+        internal void Attack(int attackPower) => Enqueue(false, attackPower);
+        internal void SetSound(MinionAttackSound value) => sound = value;
 
         [ContextMenu("Preview/Hit")]
         public void Hit() => Enqueue(true);
 
-        void Enqueue(bool hit)
+        void Enqueue(bool hit, int? attackPower = null)
         {
             if (!isActiveAndEnabled || animator == null) return;
-            pending.Enqueue(hit);
+            pending.Enqueue((hit, attackPower));
             if (playback == null) playback = StartCoroutine(PlayPending());
         }
 
@@ -37,12 +43,13 @@ namespace KJH.Characters
         {
             while (pending.Count > 0)
             {
-                bool hit = pending.Dequeue();
+                var (hit, attackPower) = pending.Dequeue();
                 if (hit && hitClip == null && hitRecoil != null)
                 {
                     yield return PlayHitRecoil();
                     continue;
                 }
+                if (!hit && attackPower.HasValue && sound != null) sound.SetAttackPower(attackPower.Value);
                 animator.SetTrigger(hit ? "Hit" : "Attack");
                 var clip = hit ? hitClip : attackClip;
                 yield return new WaitForSeconds((clip != null ? clip.length : 0.5f) + 0.1f);

@@ -27,14 +27,16 @@ namespace KJH.Characters
         {
             if (ProductionGameController.Current?.TableFeedback?.HandlesCombat(subscribed) == true) return;
             if (player == side && lane == laneIndex)
-                GetComponentInChildren<CharacterMotion>()?.Attack();
+                GetComponentInChildren<CharacterMotion>()?.Attack(subscribed.Board.GetBoard(side).lanes[lane]?.currentAttack ?? 0);
         }
 
         void OnHit(PlayerSide player, int lane)
         {
+            var feedback = ProductionGameController.Current?.TableFeedback;
+            if (feedback?.DefersSpellHit(subscribed) == true) return;
             if (subscribed.State.CurrentPhase == TurnPhase.Combat &&
                 (player == subscribed.State.CurrentPlayer ||
-                 ProductionGameController.Current?.TableFeedback?.HandlesCombat(subscribed) == true)) return;
+                 feedback?.HandlesCombat(subscribed) == true)) return;
             if (player == side && lane == laneIndex)
                 GetComponentInChildren<CharacterMotion>()?.Hit();
         }

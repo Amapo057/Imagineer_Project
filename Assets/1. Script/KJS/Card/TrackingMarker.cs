@@ -47,7 +47,10 @@ public class TrackingMarker : MonoBehaviour
         worldPosition = targetMarker.worldPosition;
         worldRotation = targetMarker.worldRotation;
         if (detailModeManager != null && detailModeManager.DetailCardId == TargetCardId)
+        {
+            worldPosition = DetailModeManager.GetDetailMarkerPosition(targetMarker);
             FollowDetailPose(Time.deltaTime);
+        }
         else
             ResetPose(worldPosition, worldRotation);
     }

@@ -11,6 +11,9 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/0. Scene/1 MainGame.unity
     guid: 4790482e33000414481b302db6a3a660
+  - enabled: 1
+    path: Assets/0. Scene/2 ShortGame.unity
+    guid: 87b9b7ed143974b5da16fc657715968f
   - enabled: 0
     path: Assets/0. Scene/0 KJS_HandTranparent.unity
     guid: 2b5e2b24e4bed419fb70a299ef8aa977

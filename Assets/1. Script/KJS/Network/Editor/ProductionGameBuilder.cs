@@ -10,6 +10,7 @@ public static class ProductionGameBuilder
 {
     public const string StartScenePath = "Assets/0. Scene/0 KJS_StartScene.unity";
     public const string ScenePath = "Assets/0. Scene/1 MainGame.unity";
+    private const string ShortScenePath = "Assets/0. Scene/2 ShortGame.unity";
     [MenuItem("Imagineer/실제 게임/1. 적용 씬 확인")]
     public static void Generate()
     {
@@ -42,6 +43,7 @@ public static class ProductionGameBuilder
     static void BuildTo(string path)
     {
         if (!File.Exists(StartScenePath)) throw new Exception("시작 씬이 없습니다: " + StartScenePath);
+        if (!File.Exists(ShortScenePath)) throw new Exception("개발자 테스트 씬이 없습니다: " + ShortScenePath);
         Generate();
         var backend = PlayerSettings.GetScriptingBackend(NamedBuildTarget.Android);
         var architecture = PlayerSettings.Android.targetArchitectures;
@@ -50,7 +52,7 @@ public static class ProductionGameBuilder
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
-            var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions { scenes = new[] { StartScenePath, ScenePath }, target = BuildTarget.Android, locationPathName = path, options = BuildOptions.Development });
+            var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions { scenes = new[] { StartScenePath, ScenePath, ShortScenePath }, target = BuildTarget.Android, locationPathName = path, options = BuildOptions.Development });
             if (report.summary.result != BuildResult.Succeeded) throw new Exception("실제 게임 APK 빌드 실패");
             Debug.Log("PRODUCTION_GAME_APK_BUILT: " + path);
         }

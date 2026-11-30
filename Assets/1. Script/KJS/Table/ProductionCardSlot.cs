@@ -33,11 +33,7 @@ public sealed class ProductionCardSlot : MonoBehaviour
             if (card != null) model = ProductionCardLabel.Create(card, transform, lane);
             return;
         }
-        model = Instantiate(card.data.hologramPrefab, transform);
-        model.transform.localPosition = Vector3.zero; model.transform.localRotation = Quaternion.identity;
-        var p = transform.lossyScale; var s = model.transform.localScale * modelScale;
-        model.transform.localScale = new Vector3(s.x / p.x, s.y / p.y, s.z / p.z);
-        stats?.SetStatsHeight(model.transform);
+        model = MinionSummon.Spawn(card.data, transform, modelScale, stats, session.GetComponent<MinionSoundBank>());
     }
     void OnTriggerEnter(Collider other)
     {
@@ -51,7 +47,7 @@ public sealed class ProductionCardSlot : MonoBehaviour
         if (version == marker.MarkerVersion) return;
         version = marker.MarkerVersion;
         if (!marker.TryGetTargetCardResult(candidate, out var detection) || detection.isBack) return;
-        if (session.TryPlacePhysicalCard(candidate, lane)) blockedUntilRemoved = true;
+        if (session.TryPlacePhysicalCard(candidate, lane, detection.worldPosition)) blockedUntilRemoved = true;
     }
     void OnTriggerExit(Collider other)
     {

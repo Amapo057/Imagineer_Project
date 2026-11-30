@@ -16,7 +16,7 @@ MonoBehaviour:
   cardName: "\uacf5\uc6a9-\uac31\ud50c"
   cardType: 0
   cardClass: {fileID: 0}
-  description: "전투의 함성: 공격력(3)과 같은 피해의 무기를 해당 턴 1회 사용합니다"
+  description: "이번 턴에 무기로 한 번 공격할 수 있습니다. 무기 피해는 3입니다."
   cost: 3
   attack: 3
   health: 2

@@ -2320,6 +2320,13 @@ MonoBehaviour:
   debug3: {fileID: 358809305}
   markerWorldPos: {fileID: 1112192441}
   anchorManager: {fileID: 1633533945}
+  markerArrow: {fileID: 0}
+  markerArrowInside: {fileID: 0}
+  viewer: {fileID: 0}
+  markerDelay: 0.5
+  anchorCreateTime: 3.5
+  arrowHeight: 0.045
+  bobHeight: 0.006
 --- !u!4 &576067969 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: 6631172725060999582, guid: 80f85390cd569466a877930234d656f7, type: 3}
@@ -3176,6 +3183,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::DetailModeManager
   markerWorldPos: {fileID: 1112192441}
   debug2: {fileID: 222597134}
+  detailPrefab: {fileID: 0}
+  cardDatabase: {fileID: 0}
+  artworkByCard: []
 --- !u!1 &785964481
 GameObject:
   m_ObjectHideFlags: 0
@@ -4313,6 +4323,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::PassthroughCameraViewer
   passthroughCameraAccess: {fileID: 728123096}
   detailModeManager: {fileID: 778729747}
+  markerDictionary: 0
+  waitForCameraReady: 0
 --- !u!4 &1112192440
 Transform:
   m_ObjectHideFlags: 0
@@ -5237,6 +5249,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::WeaponManager
   hand: {fileID: 1832443540}
   weaponAnchor: {fileID: 759205667}
+  weaponPrefabs: []
   weaponModel: {fileID: 520340105}
 --- !u!114 &1442308067 stripped
 MonoBehaviour:

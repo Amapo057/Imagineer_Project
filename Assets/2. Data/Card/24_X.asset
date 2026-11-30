@@ -16,7 +16,7 @@ MonoBehaviour:
   cardName: "\ub9c8\ubc95-\uc9c0\uc2dd\uc758\ub450\ub8e8\ub9c8\ub9ac"
   cardType: 1
   cardClass: {fileID: 0}
-  description: "카드 3장 드로우"
+  description: "카드 세 장을 뽑습니다."
   cost: 1
   attack: 0
   health: 0

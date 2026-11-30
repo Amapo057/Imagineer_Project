@@ -11,7 +11,8 @@ public sealed class ProductionOpponentView : MonoBehaviour
         VRGameSession.Game.Board.opponent.lanes[lane]?.IsAlive == true;
     void Update()
     {
-        var feedback = ProductionGameController.Current?.TableFeedback;
+        var session = ProductionGameController.Current;
+        var feedback = session?.TableFeedback;
         var card = feedback != null
             ? feedback.DisplayedCard(PlayerSide.Opponent, lane) : VRGameSession.Game.Board.opponent.lanes[lane];
         if (displayed == card) return;
@@ -24,10 +25,6 @@ public sealed class ProductionOpponentView : MonoBehaviour
             if (card != null) model = ProductionCardLabel.Create(card, transform, lane);
             return;
         }
-        model = Instantiate(card.data.hologramPrefab, transform);
-        model.transform.localPosition = Vector3.zero; model.transform.localRotation = Quaternion.identity;
-        var p = transform.lossyScale; var s = model.transform.localScale * modelScale;
-        model.transform.localScale = new Vector3(s.x / p.x, s.y / p.y, s.z / p.z);
-        stats?.SetStatsHeight(model.transform);
+        model = MinionSummon.Spawn(card.data, transform, modelScale, stats, session?.GetComponent<MinionSoundBank>());
     }
 }

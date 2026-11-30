@@ -1,5 +1,6 @@
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 public class CardSlotRisingEnergy : MonoBehaviour
 {
@@ -11,9 +12,11 @@ public class CardSlotRisingEnergy : MonoBehaviour
     [SerializeField] private GameObject attackBackground;
     [SerializeField] private GameObject healthBackground;
     [SerializeField] private Animator statsAnimator;
+    [SerializeField] private Sprite attackBuffArrowSprite;
 
     private bool wasActive;
     private float defaultStatsHeight;
+    private RectTransform attackBuffArrow;
 
     private void Awake()
     {
@@ -47,11 +50,30 @@ public class CardSlotRisingEnergy : MonoBehaviour
         SetVisible(healthBackground, active);
         if (active && !wasActive && statsAnimator) statsAnimator.Play("CardSlot_StatsReveal", 0, 0f);
         wasActive = active;
+        ShowAttackBuff(card != null && card.tempAttackBonus > 0);
         if (!active) return;
         int attack = card.currentAttack, health = card.currentHealth;
         feedback?.DisplayedStats(side, lane, card, out attack, out health);
         if (attackText) attackText.SetText("{0}", attack);
         if (healthText) healthText.SetText("{0}", health);
+    }
+
+    private void ShowAttackBuff(bool visible)
+    {
+        if (attackBuffArrow == null && visible && attackText != null && attackBuffArrowSprite != null)
+        {
+            var image = new GameObject("Attack Buff Arrow", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+            image.sprite = attackBuffArrowSprite;
+            image.raycastTarget = false;
+            attackBuffArrow = image.rectTransform;
+            attackBuffArrow.SetParent(attackText.rectTransform, false);
+            attackBuffArrow.anchorMin = attackBuffArrow.anchorMax = new Vector2(0.5f, 1f);
+            attackBuffArrow.sizeDelta = new Vector2(74f, 88f);
+            attackBuffArrow.localRotation = Quaternion.Euler(0f, 0f, 180f);
+        }
+        if (attackBuffArrow == null) return;
+        SetVisible(attackBuffArrow.gameObject, visible);
+        if (visible) attackBuffArrow.anchoredPosition = new Vector2(0f, 54f + Mathf.Sin(Time.time * 4f) * 8f);
     }
 
     private static void SetVisible(GameObject target, bool visible)

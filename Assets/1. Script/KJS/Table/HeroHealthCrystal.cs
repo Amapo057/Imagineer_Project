@@ -39,6 +39,12 @@ public sealed class HeroHealthCrystal : MonoBehaviour
     private bool breakPending;
     private ParticleSystem breakBurst;
 
+    internal void ShowSide(PlayerSide playerSide)
+    {
+        side = playerSide;
+        displayedGame = null;
+    }
+
     private void Awake()
     {
         if (inside == null) { enabled = false; return; }

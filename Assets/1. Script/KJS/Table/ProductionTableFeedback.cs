@@ -20,10 +20,13 @@ public sealed class ProductionTableFeedback : MonoBehaviour
         public CardInstance combatCard;
         public int combatAttack, combatHealth;
         public CardInstance weaponDefeat;
+        public CardInstance spellCard;
+        public int spellHealth;
     }
     sealed class Strike
     {
         public Lane attacker, defender;
+        public int attackPower;
         public int? attackerHealth, defenderHealth, heroHealth;
     }
     readonly List<Lane> lanes = new List<Lane>();
@@ -32,24 +35,30 @@ public sealed class ProductionTableFeedback : MonoBehaviour
     readonly int[] heroHealth = new int[2];
     readonly HeroHealthCrystal[] heroCrystals = new HeroHealthCrystal[2];
     Coroutine playback;
+    Coroutine spellPlayback;
+    bool deferringSpellHit;
     int combatTurn;
     PlayerSide? combatWinner;
     ProductionGameController session;
     ProductionGameUI ui;
+    ProductionSpellEffects spells;
     GameManager game;
     int lastTurn = -1;
     readonly Color mine = new Color(0.15f, 0.85f, 0.82f), enemy = new Color(1f, 0.57f, 0.25f);
     public int LaneCount => lanes.Count;
-    public bool IsPlaying => strikes.Count > 0 && HandlesCombat(game);
+    private bool IsCombatPlaying => strikes.Count > 0 && HandlesCombat(game);
+    public bool IsPlaying => IsCombatPlaying || spellPlayback != null;
     internal event System.Action<PlayerSide> HeroHitShown;
     internal event System.Action<string> LogShown;
     internal bool HandlesCombat(GameManager target) =>
         Application.isPlaying && isActiveAndEnabled && session != null && session.Ready &&
         session.HardwareReady && game == target && target == session.Game;
+    internal bool DefersSpellHit(GameManager target) => deferringSpellHit && game == target;
     public void Build(ProductionGameController flow, ProductionGameUI menu)
     {
         if (session != null) return;
         session = flow; ui = menu;
+        spells = GetComponent<ProductionSpellEffects>();
         session.TableFeedback = this;
         foreach (var slot in FindObjectsByType<ProductionCardSlot>(FindObjectsSortMode.None)) Add(slot.transform, PlayerSide.Me, slot.lane);
         foreach (var slot in FindObjectsByType<ProductionOpponentView>(FindObjectsSortMode.None)) Add(slot.transform, PlayerSide.Opponent, slot.lane);
@@ -77,6 +86,7 @@ public sealed class ProductionTableFeedback : MonoBehaviour
         if (game == session.Game) return;
         Unbind();
         CancelPlayback();
+        CancelSpell();
         ClearDamagePopups();
         game = session.Game;
         lastTurn = -1;
@@ -88,7 +98,7 @@ public sealed class ProductionTableFeedback : MonoBehaviour
     {
         if (session == null) return;
         BindGame();
-        if (!IsPlaying) CancelPlayback();
+        if (!IsCombatPlaying) CancelPlayback();
         else if (playback == null) playback = StartCoroutine(PlayCombat());
         if (ui == null) return;
         if (!IsPlaying && session.Ready && !game.IsGameOver && lastTurn != game.TurnNumber)
@@ -133,16 +143,19 @@ public sealed class ProductionTableFeedback : MonoBehaviour
     internal CardInstance DisplayedCard(PlayerSide side, int index)
     {
         var current = session.Game;
-        var card = IsPlaying ? FindLane(side, index)?.combatCard : current.Board.GetBoard(side).lanes[index];
-        return card ?? (game == current ? FindLane(side, index)?.weaponDefeat : null);
+        var lane = game == current ? FindLane(side, index) : null;
+        if (lane?.spellCard != null) return lane.spellCard;
+        var card = IsCombatPlaying ? lane?.combatCard : current.Board.GetBoard(side).lanes[index];
+        return card ?? lane?.weaponDefeat;
     }
     internal int DisplayedHeroHealth(PlayerSide side) =>
-        IsPlaying ? heroHealth[(int)side] : session.Game.Board.GetBoard(side).HeroHealth;
+        IsCombatPlaying ? heroHealth[(int)side] : session.Game.Board.GetBoard(side).HeroHealth;
     internal void DisplayedStats(PlayerSide side, int index, CardInstance card, out int attack, out int health)
     {
         var lane = IsPlaying ? FindLane(side, index) : null;
-        attack = lane != null && lane.combatCard == card ? lane.combatAttack : card.currentAttack;
-        health = lane != null && lane.combatCard == card ? lane.combatHealth : Mathf.Max(0, card.currentHealth);
+        bool combat = IsCombatPlaying && lane != null && lane.combatCard == card;
+        attack = combat ? lane.combatAttack : card.currentAttack;
+        health = lane?.spellCard == card ? lane.spellHealth : combat ? lane.combatHealth : Mathf.Max(0, card.currentHealth);
     }
     void Attack(PlayerSide side, int index)
     {
@@ -164,13 +177,15 @@ public sealed class ProductionTableFeedback : MonoBehaviour
             heroHealth[(int)PlayerSide.Opponent] = game.Board.opponent.HeroHealth;
         }
         var defender = FindLane(side == PlayerSide.Me ? PlayerSide.Opponent : PlayerSide.Me, index);
-        strikes.Add(new Strike { attacker = attacker, defender = defender });
+        int power = game.Board.GetBoard(side).lanes[index]?.currentAttack ?? 0;
+        strikes.Add(new Strike { attacker = attacker, defender = defender, attackPower = power });
     }
     void Hit(PlayerSide side, int index)
     {
+        if (deferringSpellHit) return;
         var lane = FindLane(side, index);
         if (lane == null) return;
-        if (IsPlaying && game.State.CurrentPhase == TurnPhase.Combat)
+        if (IsCombatPlaying && game.State.CurrentPhase == TurnPhase.Combat)
         {
             var strike = strikes[strikes.Count - 1];
             int health = game.Board.GetBoard(side).lanes[index].currentHealth;
@@ -190,7 +205,7 @@ public sealed class ProductionTableFeedback : MonoBehaviour
             if (attack != null && (attack.animator == null || !attack.isActiveAndEnabled)) attack = null;
             while (attack != null && (attack.IsPlaying || attack.IsAttackAnimating)) yield return null;
             Pulse(strike.attacker, Color.white);
-            attack?.Attack();
+            attack?.Attack(strike.attackPower);
             float impactDelay = attack != null ? Mathf.Clamp(attack.AttackDuration * 0.5f, 0.10f, 0.35f) : 0.15f;
             yield return new WaitForSeconds(impactDelay);
             int incoming = ShowImpact(strike.attacker, strike.attackerHealth, playHit: false);
@@ -326,7 +341,7 @@ public sealed class ProductionTableFeedback : MonoBehaviour
     }
     void FaceHit(PlayerSide side)
     {
-        if (IsPlaying) strikes[strikes.Count - 1].heroHealth = game.Board.GetBoard(side).HeroHealth;
+        if (IsCombatPlaying) strikes[strikes.Count - 1].heroHealth = game.Board.GetBoard(side).HeroHealth;
         else ShowFaceHit(side);
     }
     void ShowFaceHit(PlayerSide side)
@@ -335,9 +350,80 @@ public sealed class ProductionTableFeedback : MonoBehaviour
         ui?.ShowFeedback(side == PlayerSide.Me ? "영웅이 피해를 받았습니다!" : "상대 영웅에게 피해를 입혔습니다!");
     }
     void Spell(PlayerSide side, CardData card) => ui?.ShowFeedback((side == PlayerSide.Me ? "나 · " : "상대 · ") + card.cardName + " 사용");
+
+    internal bool CastSpell(CardData card, PlayerSide side, int index, Vector3? position)
+    {
+        BindGame();
+        bool lightning = spells != null && card?.HasKeyword(CardKeyword.Remove) == true;
+        var targets = lightning ? new List<(Lane lane, CardInstance card, int health)>() : null;
+        if (targets != null)
+            foreach (var lane in lanes)
+            {
+                var target = game.Board.GetBoard(lane.side).lanes[lane.index];
+                if (target != null) targets.Add((lane, target, target.currentHealth));
+            }
+        bool cast;
+        deferringSpellHit = lightning;
+        try { cast = VRGameSession.TryCastPhysicalSpell(card, side, index); }
+        finally { deferringSpellHit = false; }
+        if (!cast) return false;
+        if (spells == null) return true;
+        if (!lightning)
+        {
+            var anchor = FindLane(side, index)?.anchor ?? FindLane(side, 1)?.anchor;
+            spells.PlayCardEffect(card, position ?? (anchor != null ? anchor.position : spells.transform.position));
+            return true;
+        }
+
+        CancelSpell();
+        targets.RemoveAll(hit => hit.card.currentHealth == hit.health);
+        foreach (var hit in targets)
+        {
+            hit.lane.spellCard = hit.card;
+            hit.lane.spellHealth = hit.health;
+        }
+        Vector3 center = session.seating != null && session.seating.field != null
+            ? session.seating.field.position : transform.position;
+        spellPlayback = StartCoroutine(PlayLightning(center, targets));
+        return true;
+    }
+
+    private IEnumerator PlayLightning(Vector3 center, List<(Lane lane, CardInstance card, int health)> targets)
+    {
+        yield return spells.Lightning(center);
+        foreach (var hit in targets)
+        {
+            hit.lane.spellHealth = Mathf.Max(0, hit.card.currentHealth);
+            Pulse(hit.lane, new Color(1f, 0.22f, 0.22f));
+            hit.lane.anchor.GetComponentInChildren<CharacterMotion>()?.Hit();
+            if (hit.card.IsAlive) hit.lane.spellCard = null;
+        }
+        bool waiting;
+        do
+        {
+            waiting = false;
+            foreach (var hit in targets)
+            {
+                if (hit.lane.spellCard == null) continue;
+                if (hit.lane.anchor.GetComponentInChildren<CharacterMotion>()?.IsPlaying == true) waiting = true;
+                else hit.lane.spellCard = null;
+            }
+            if (waiting) yield return null;
+        }
+        while (waiting);
+        spellPlayback = null;
+    }
+
+    private void CancelSpell()
+    {
+        if (spellPlayback != null) StopCoroutine(spellPlayback);
+        spellPlayback = null;
+        foreach (var lane in lanes) lane.spellCard = null;
+    }
+
     void End(PlayerSide? winner)
     {
-        if (IsPlaying) { combatWinner = winner; return; }
+        if (IsCombatPlaying) { combatWinner = winner; return; }
         ui?.ShowFeedback(winner == null ? "무승부입니다." : winner == PlayerSide.Me ? "승리했습니다!" : "패배했습니다. 다음 판에 다시 도전하세요.");
     }
     void Unbind()
@@ -349,6 +435,7 @@ public sealed class ProductionTableFeedback : MonoBehaviour
     void OnDisable()
     {
         CancelPlayback();
+        CancelSpell();
         ClearDamagePopups();
         foreach (var lane in lanes) lane.weaponDefeat = null;
     }
