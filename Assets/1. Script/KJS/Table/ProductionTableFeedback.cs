@@ -28,7 +28,9 @@ public sealed class ProductionTableFeedback : MonoBehaviour
     }
     readonly List<Lane> lanes = new List<Lane>();
     readonly List<Strike> strikes = new List<Strike>();
+    readonly List<TextMeshPro> damagePopups = new List<TextMeshPro>();
     readonly int[] heroHealth = new int[2];
+    readonly HeroHealthCrystal[] heroCrystals = new HeroHealthCrystal[2];
     Coroutine playback;
     int combatTurn;
     PlayerSide? combatWinner;
@@ -40,6 +42,7 @@ public sealed class ProductionTableFeedback : MonoBehaviour
     public int LaneCount => lanes.Count;
     public bool IsPlaying => strikes.Count > 0 && HandlesCombat(game);
     internal event System.Action<PlayerSide> HeroHitShown;
+    internal event System.Action<string> LogShown;
     internal bool HandlesCombat(GameManager target) =>
         Application.isPlaying && isActiveAndEnabled && session != null && session.Ready &&
         session.HardwareReady && game == target && target == session.Game;
@@ -74,6 +77,7 @@ public sealed class ProductionTableFeedback : MonoBehaviour
         if (game == session.Game) return;
         Unbind();
         CancelPlayback();
+        ClearDamagePopups();
         game = session.Game;
         lastTurn = -1;
         game.OnMinionAttacked += Attack; game.OnMinionHit += Hit; game.OnFaceHit += FaceHit;
@@ -189,15 +193,20 @@ public sealed class ProductionTableFeedback : MonoBehaviour
             attack?.Attack();
             float impactDelay = attack != null ? Mathf.Clamp(attack.AttackDuration * 0.5f, 0.10f, 0.35f) : 0.15f;
             yield return new WaitForSeconds(impactDelay);
-            ShowImpact(strike.attacker, strike.attackerHealth, playHit: false);
-            ShowImpact(strike.defender, strike.defenderHealth, playHit: true);
+            int incoming = ShowImpact(strike.attacker, strike.attackerHealth, playHit: false);
+            int outgoing = ShowImpact(strike.defender, strike.defenderHealth, playHit: true);
             if (strike.heroHealth.HasValue)
             {
                 var target = strike.attacker.side == PlayerSide.Me ? PlayerSide.Opponent : PlayerSide.Me;
+                int damage = game.Rules.attackDamageToHero ? strike.attacker.combatAttack : 1;
                 heroHealth[(int)target] = strike.heroHealth.Value;
                 if (strike.defender != null) Pulse(strike.defender, new Color(1f, 0.6f, 0.2f));
+                ShowHeroDamagePopup(target, damage);
                 ShowFaceHit(target);
+                LogShown?.Invoke($"{SideLabel(strike.attacker.side)} {strike.attacker.index + 1}번 칸 {CardName(strike.attacker)} → {SideLabel(target)} 영웅 -{damage}");
             }
+            else
+                LogShown?.Invoke($"{SideLabel(strike.attacker.side)} {strike.attacker.index + 1}번 칸 {CardName(strike.attacker)} → {CardName(strike.defender)} -{outgoing} · {CardName(strike.attacker)} -{incoming}");
             if (attack == null) yield return new WaitForSeconds(0.10f);
             while (attack != null && (attack.IsPlaying || attack.IsAttackAnimating)) yield return null;
             if (strike.attackerHealth <= 0) strike.attacker.combatCard = null;
@@ -207,12 +216,78 @@ public sealed class ProductionTableFeedback : MonoBehaviour
         strikes.Clear();
         if (game.IsGameOver) End(combatWinner);
     }
-    void ShowImpact(Lane lane, int? health, bool playHit)
+    int ShowImpact(Lane lane, int? health, bool playHit)
     {
-        if (lane == null || !health.HasValue) return;
+        if (lane == null || !health.HasValue) return 0;
+        int damage = Mathf.Max(0, lane.combatHealth - health.Value);
         lane.combatHealth = Mathf.Max(0, health.Value);
         Pulse(lane, new Color(1f, 0.22f, 0.22f));
+        ShowDamagePopup(lane, damage);
         if (playHit) lane.anchor.GetComponentInChildren<CharacterMotion>()?.Hit();
+        return damage;
+    }
+
+    static string SideLabel(PlayerSide side) => side == PlayerSide.Me ? "내" : "상대";
+    static string CardName(Lane lane) => lane?.combatCard?.data.cardName ?? "하수인";
+
+    void ShowDamagePopup(Lane lane, int damage)
+    {
+        if (lane?.anchor == null || damage <= 0) return;
+        ShowDamageAt(lane.anchor.position + Vector3.up * 0.14f, damage);
+    }
+
+    void ShowHeroDamagePopup(PlayerSide side, int damage)
+    {
+        int index = (int)side;
+        if (heroCrystals[index] == null)
+            foreach (var crystal in FindObjectsByType<HeroHealthCrystal>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                if (crystal.Side == side) { heroCrystals[index] = crystal; break; }
+        if (heroCrystals[index] != null) ShowDamageAt(heroCrystals[index].DamagePopupPosition, damage);
+    }
+
+    void ShowDamageAt(Vector3 position, int damage)
+    {
+        if (damage <= 0) return;
+        var popup = new GameObject("Combat damage -" + damage).AddComponent<TextMeshPro>();
+        popup.transform.SetParent(transform, false);
+        popup.transform.position = position;
+        var hudText = session?.hud != null ? session.hud.GetComponentInChildren<TMP_Text>(true) : null;
+        popup.font = ui != null ? ui.font : hudText != null ? hudText.font : TMP_Settings.defaultFontAsset;
+        popup.fontSize = 0.42f;
+        popup.fontStyle = FontStyles.Bold;
+        popup.alignment = TextAlignmentOptions.Center;
+        popup.rectTransform.sizeDelta = new Vector2(0.25f, 0.10f);
+        popup.color = new Color(1f, 0.22f, 0.18f);
+        popup.outlineWidth = 0.15f;
+        popup.outlineColor = Color.black;
+        popup.text = "-" + damage;
+        damagePopups.Add(popup);
+        StartCoroutine(FadeDamagePopup(popup, game));
+    }
+
+    IEnumerator FadeDamagePopup(TextMeshPro popup, GameManager match)
+    {
+        const float duration = 0.8f;
+        float started = Time.unscaledTime;
+        Vector3 origin = popup.transform.position;
+        var viewer = ui != null ? ui.viewCamera : Camera.main;
+        while (popup != null && game == match && isActiveAndEnabled && Time.unscaledTime - started < duration)
+        {
+            float t = (Time.unscaledTime - started) / duration;
+            popup.transform.position = origin + Vector3.up * (0.04f * t);
+            if (viewer != null) popup.transform.rotation = viewer.transform.rotation;
+            popup.alpha = 1f - t;
+            yield return null;
+        }
+        damagePopups.Remove(popup);
+        if (popup != null) Destroy(popup.gameObject);
+    }
+
+    void ClearDamagePopups()
+    {
+        foreach (var popup in damagePopups)
+            if (popup != null) Destroy(popup.gameObject);
+        damagePopups.Clear();
     }
     void CancelPlayback()
     {
@@ -220,13 +295,18 @@ public sealed class ProductionTableFeedback : MonoBehaviour
         playback = null;
         strikes.Clear();
     }
-    public void WeaponImpact(PlayerSide side, int index, CardInstance target)
+    public void WeaponImpact(PlayerSide side, int index, CardInstance target, int damage = 0)
     {
         if (!Application.isPlaying || !isActiveAndEnabled) return;
         BindGame();
         var lane = FindLane(side, index);
-        if (lane == null) return;
+        if (lane == null || target == null) return;
         Pulse(lane, new Color(1f, 0.22f, 0.22f));
+        if (damage > 0)
+        {
+            ShowDamagePopup(lane, damage);
+            LogShown?.Invoke($"{SideLabel(side)} {index + 1}번 칸 {target.data.cardName} · 무기 피해 -{damage}");
+        }
 
         // Damage has already been applied. Keep only the defeated card's presentation.
         if (!target.IsAlive) lane.weaponDefeat = target;
@@ -269,6 +349,7 @@ public sealed class ProductionTableFeedback : MonoBehaviour
     void OnDisable()
     {
         CancelPlayback();
+        ClearDamagePopups();
         foreach (var lane in lanes) lane.weaponDefeat = null;
     }
     void OnDestroy() => Unbind();

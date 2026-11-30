@@ -8,6 +8,18 @@ public sealed class HeroHealthCrystal : MonoBehaviour
     [SerializeField] private GameObject brokenOutside;
     [SerializeField] private ParticleSystem breakParticles;
 
+    public PlayerSide Side => side;
+    public Vector3 DamagePopupPosition
+    {
+        get
+        {
+            var shell = outside != null ? outside : inside;
+            if (shell == null) return transform.position + Vector3.up * 0.14f;
+            var bounds = shell.bounds;
+            return new Vector3(bounds.center.x, bounds.max.y + 0.035f, bounds.center.z);
+        }
+    }
+
     private const float BreakEdgeTime = 0.09f;
     private const short BreakParticleCount = 96;
     [SerializeField, Min(0f)] private float floatHeight = 0.004f;

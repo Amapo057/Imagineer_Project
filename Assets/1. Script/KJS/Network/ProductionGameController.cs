@@ -47,7 +47,7 @@ public sealed class ProductionGameController : MonoBehaviour
         if (!weapons.Strike(Game, PlayerSide.Me, source, lane, turn)) return false;
         LastAction = $"무기로 상대 {lane + 1}번 칸을 타격했습니다.";
         GetComponent<ProductionGameUI>()?.ShowFeedback(LastAction);
-        TableFeedback?.WeaponImpact(PlayerSide.Opponent, lane, target);
+        TableFeedback?.WeaponImpact(PlayerSide.Opponent, lane, target, Database.GetCardById(source).attack);
         return true;
     }
     void ReceiveWeapon(int source, int lane, int turn)
@@ -56,7 +56,7 @@ public sealed class ProductionGameController : MonoBehaviour
         var target = Game.Board.me.lanes[lane];
         if (!weapons.Strike(Game, PlayerSide.Opponent, source, lane, turn)) return;
         GetComponent<ProductionGameUI>()?.ShowFeedback($"상대 무기가 내 {lane + 1}번 칸을 타격했습니다!");
-        TableFeedback?.WeaponImpact(PlayerSide.Me, lane, target);
+        TableFeedback?.WeaponImpact(PlayerSide.Me, lane, target, Database.GetCardById(source).attack);
     }
     bool initialized;
     public void Initialize()
@@ -162,7 +162,9 @@ public sealed class ProductionGameController : MonoBehaviour
         if (data.HasKeyword(CardKeyword.Heal)) Game.ApplyHealToLeftAlly(PlayerSide.Me, lane, card.currentAttack);
         if (data.HasKeyword(CardKeyword.FrontDamage)) Game.ApplyFrontDamage(PlayerSide.Me, lane, card.currentAttack);
         ArmWeapon(PlayerSide.Me, data);
-        LastAction = data.cardName + " 배치"; return true;
+        LastAction = data.cardName + " 배치";
+        MultiplayerManager.Current.LogAction($"내 {data.cardName} · {lane + 1}번 칸 배치");
+        return true;
     }
     void OnDestroy()
     {

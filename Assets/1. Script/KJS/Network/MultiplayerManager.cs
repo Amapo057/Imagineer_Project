@@ -7,6 +7,7 @@ public sealed class MultiplayerManager : MonoBehaviour
     [SerializeField] private CardDatabase cardDatabase;
     public static MultiplayerManager Current { get; private set; }
     public event Action<string> OnLog;
+    public void LogAction(string line) => OnLog?.Invoke(line);
     GameNetworkManager network;
     GameManager reportedMatch;
     int reportedRemaining, reportedFatigue;
@@ -73,14 +74,18 @@ public sealed class MultiplayerManager : MonoBehaviour
         if (data.HasKeyword(CardKeyword.Heal)) game.ApplyHealToLeftAlly(PlayerSide.Opponent, lane, card.currentAttack);
         if (data.HasKeyword(CardKeyword.FrontDamage)) game.ApplyFrontDamage(PlayerSide.Opponent, lane, card.currentAttack);
         ProductionGameController.Current?.ArmWeapon(PlayerSide.Opponent, data);
+        OnLog?.Invoke($"상대 {data.cardName} · {lane + 1}번 칸 배치");
     }
 
     void ReceiveSpell(int id, int lane)
     {
-        if (cardDatabase != null && VRGameSession.TryCastPhysicalSpell(cardDatabase.GetCardById(id), PlayerSide.Opponent, lane))
-            OnLog?.Invoke("상대 마법 사용");
+        if (cardDatabase != null)
+            VRGameSession.TryCastPhysicalSpell(cardDatabase.GetCardById(id), PlayerSide.Opponent, lane);
     }
-    void ReceiveDraw() => VRGameSession.ConfirmPhysicalDraw(PlayerSide.Opponent);
+    void ReceiveDraw()
+    {
+        if (VRGameSession.ConfirmPhysicalDraw(PlayerSide.Opponent)) OnLog?.Invoke("상대 카드 1장 뽑음");
+    }
     void ReceiveDeckRemaining(int count, int fatigue) => VRGameSession.ApplyPhysicalDeckState(count, fatigue);
 
     void LateUpdate()
@@ -155,6 +160,8 @@ public sealed class MultiplayerManager : MonoBehaviour
         if (VRGameSession.RequireNetwork && flow != null && !flow.HardwareReady) return false;
         if (flow?.CombatPlaying == true || !VRGameSession.NetworkPlayAllowed || !VRGameSession.ConfirmPhysicalDraw(PlayerSide.Me)) return false;
         if (network.Connected) network.SendDrawConfirmed();
+        int pending = VRGameSession.PendingPhysicalDraws(PlayerSide.Me);
+        OnLog?.Invoke(pending > 0 ? $"카드 1장 뽑음 · {pending}장 더 뽑으세요" : "드로우 완료");
         return true;
     }
 
