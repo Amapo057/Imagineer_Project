@@ -13,12 +13,13 @@ MonoBehaviour:
   m_Name: 07_G
   m_EditorClassIdentifier: Assembly-CSharp::CardData
   cardId: 7
-  cardName: "\uacf5\uc6a9-\ud56b\uc0bc"
+  cardName: "\uACF5\uC6A9-\uD56B\uC0BC"
   cardType: 0
   cardClass: {fileID: 0}
-  description: "없음"
+  description: "\uC5C6\uC74C"
   cost: 2
   attack: 3
   health: 3
   keywords: 0
-  hologramPrefab: {fileID: 0}
+  hologramPrefab: {fileID: 2698700839158841283, guid: 14c015c967e8e46aca9222a71038bdc1, type: 3}
+  illustration: {fileID: 0}
