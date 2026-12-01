@@ -88,12 +88,7 @@ public class StartInit : MonoBehaviour
 
         float bob = Mathf.Sin((now - seenSince) * 5f) * bobHeight;
         markerArrow.position = markerPosition + Vector3.up * (arrowHeight + bob);
-        if (viewer != null)
-        {
-            var forward = markerArrow.position - viewer.position;
-            if (forward.sqrMagnitude > 0.0001f)
-                markerArrow.rotation = Quaternion.LookRotation(forward, viewer.up);
-        }
+        ArrowFacing.FaceViewer(markerArrow, viewer);
         markerArrowInside.fillAmount = placeNextFrame ? 1f : Mathf.Min(progress, 0.99f);
         markerArrow.gameObject.SetActive(true);
     }

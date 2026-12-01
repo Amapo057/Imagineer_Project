@@ -15,7 +15,7 @@ using UnityEngine;
 public class GameNetworkManager : MonoBehaviour
 {
     public enum ConnectionMode { Automatic, Host, Client }
-    public const string ProtocolTag = "IMAGINEER_LAN_5";
+    public const string ProtocolTag = "IMAGINEER_LAN_6";
     const int GamePort = 7777, DiscoveryPort = 7778, ConnectTimeoutMs = 5000;
     private static GameNetworkManager instance;
     public static GameNetworkManager Instance
@@ -56,6 +56,7 @@ public class GameNetworkManager : MonoBehaviour
 
     public bool Connected => connected;
     public bool DeveloperMode { get; private set; }
+    internal bool IsOffline => started && !running;
     public bool IsHost => isHost;
     public bool PeerGameplayReady => !waitForGameplayReady || peerGameplayReady;
     public string StatusText => status;
@@ -69,7 +70,8 @@ public class GameNetworkManager : MonoBehaviour
     public event Action<int, int> OnDeckRemainingReceived;
     public event Action OnEndTurnReceived, OnCoinUsedReceived, OnDrawConfirmedReceived, OnRematchReceived, OnDisconnected;
     public event Action<int, int> OnCardPlayedReceived, OnSpellCastReceived;
-    public event Action<int, int, int> OnWeaponStrikeReceived;
+    internal event Action<int, int> OnDefeatedCardRemoved;
+    public event Action<int, int, int, Vector3?> OnWeaponStrikeReceived;
     internal event Action<int, int, Pose> OnWeaponPoseReceived;
     public event Action<bool> OnPeerGameplayReadyChanged;
 
@@ -169,7 +171,7 @@ public class GameNetworkManager : MonoBehaviour
         string next = BuildMatchSignature(database, domain);
         bool changed = signature != next;
         signature = next;
-        if (started && changed && !DeveloperMode) RetryConnection();
+        if (started && changed && running) RetryConnection();
     }
 
     void Start()
@@ -191,16 +193,25 @@ public class GameNetworkManager : MonoBehaviour
     }
     public void RetryConnection() => Restart(mode, manualAddress);
 
-    public void EnableDeveloperMode()
+    public void EnableDeveloperMode() => SuspendTransport(true, "개발자 모드 — 단독 플레이");
+
+    internal void SuspendForBotMatch()
+    {
+        if (IsOffline && !DeveloperMode) return;
+        LeaveStartSceneRound();
+        SuspendTransport(false, "봇 대전 — 오프라인");
+    }
+
+    private void SuspendTransport(bool developerMode, string message)
     {
         bool wasConnected = connected;
-        DeveloperMode = true;
+        DeveloperMode = developerMode;
         running = false;
         StopTransport();
         localGameplayReady = false;
         retryAtTicks = 0;
         started = true;
-        SetStatus("개발자 모드 — 단독 플레이");
+        SetStatus(message);
         if (wasConnected) OnDisconnected?.Invoke();
     }
 
@@ -513,10 +524,16 @@ public class GameNetworkManager : MonoBehaviour
                     });
                 break;
             case NetMsg.WeaponStrike:
-                if (parts.Length == 4 && int.TryParse(parts[1], out int source) && source > 0 &&
+                if ((parts.Length == 4 || parts.Length == 7) && int.TryParse(parts[1], out int source) && source > 0 &&
                     int.TryParse(parts[2], out int weaponLane) && weaponLane >= 0 && weaponLane < GameRules.LaneCount &&
                     int.TryParse(parts[3], out int weaponTurn) && weaponTurn > 0)
-                    Queue(id, () => OnWeaponStrikeReceived?.Invoke(source, weaponLane, weaponTurn));
+                {
+                    Vector3? point = null;
+                    if (parts.Length == 7 && ReadComponent(parts[4], out float x) &&
+                        ReadComponent(parts[5], out float y) && ReadComponent(parts[6], out float z))
+                        point = new Vector3(x, y, z);
+                    Queue(id, () => OnWeaponStrikeReceived?.Invoke(source, weaponLane, weaponTurn, point));
+                }
                 break;
             case NetMsg.WeaponPose:
                 if (TryReadWeaponPose(parts, out int poseTurn, out int poseCard, out Pose pose))
@@ -538,6 +555,15 @@ public class GameNetworkManager : MonoBehaviour
             case NetMsg.CardPlayed:
                 if (parts.Length == 3 && int.TryParse(parts[1], out int card) && int.TryParse(parts[2], out int lane) && lane >= 0 && lane < 4)
                     Queue(id, () => OnCardPlayedReceived?.Invoke(card, lane));
+                break;
+            case NetMsg.DefeatedCardRemoved:
+                if ((parts.Length == 3 || parts.Length == 4) && int.TryParse(parts[1], out int removedCard) && removedCard > 0 &&
+                    int.TryParse(parts[2], out int removedLane) && removedLane >= 0 && removedLane < GameRules.LaneCount)
+                    Queue(id, () =>
+                    {
+                        if (IsCurrentRound(parts.Length == 4 ? parts[3] : null))
+                            OnDefeatedCardRemoved?.Invoke(removedCard, removedLane);
+                    });
                 break;
             case NetMsg.Rematch:
                 if (parts.Length <= 2)
@@ -591,7 +617,14 @@ public class GameNetworkManager : MonoBehaviour
     public bool SendLoadMainGame() => SendRaw(NetMsg.LoadMainGame);
     public bool SendLoadStartScene() => SendRaw(WithRound(NetMsg.LoadStartScene));
     public bool SendCardPlayed(int cardId, int lane) => SendRaw($"{NetMsg.CardPlayed}|{cardId}|{lane}");
-    public bool SendWeaponStrike(int source, int lane, int turn) => SendRaw($"{NetMsg.WeaponStrike}|{source}|{lane}|{turn}");
+    internal bool SendDefeatedCardRemoved(int cardId, int lane) =>
+        SendRaw(WithRound($"{NetMsg.DefeatedCardRemoved}|{cardId}|{lane}"));
+    public bool SendWeaponStrike(int source, int lane, int turn, Vector3? point = null)
+    {
+        string message = $"{NetMsg.WeaponStrike}|{source}|{lane}|{turn}";
+        if (point is Vector3 p) message += FormattableString.Invariant($"|{p.x:F4}|{p.y:F4}|{p.z:F4}");
+        return SendRaw(message);
+    }
     internal bool SendWeaponPose(int turn, int cardId, Pose pose)
     {
         if (cardId == 0) return SendRaw($"{NetMsg.WeaponPose}|{turn}|0");
@@ -634,7 +667,7 @@ public class GameNetworkManager : MonoBehaviour
         catch (Exception) { }
         return "Wi-Fi 설정에서 IPv4 주소를 확인하세요";
     }
-    private List<IPAddress> GetBroadcastAddresses()
+    internal static List<IPAddress> GetBroadcastAddresses()
     {
         var result = new List<IPAddress>();
         foreach (var item in GetIPv4Interfaces())

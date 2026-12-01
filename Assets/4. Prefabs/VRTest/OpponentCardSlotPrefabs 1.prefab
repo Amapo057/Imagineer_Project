@@ -754,6 +754,7 @@ MonoBehaviour:
   healthBackground: {fileID: 7123409059993755331}
   statsAnimator: {fileID: 2237924295749807643}
   attackBuffArrowSprite: {fileID: 21300000, guid: 2ff362c7bbeb84f409c75469ef11ed47, type: 3}
+  defeatedOutlineMaterial: {fileID: 2100000, guid: 4e3652f69735647a7b16b1bcf024bb97, type: 2}
 --- !u!1 &9113271472295738693
 GameObject:
   m_ObjectHideFlags: 0

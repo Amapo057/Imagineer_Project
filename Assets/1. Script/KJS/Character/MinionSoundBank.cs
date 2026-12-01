@@ -7,6 +7,14 @@ public sealed class MinionSoundBank : MonoBehaviour
     [SerializeField] private AudioClip slapAttack;
     [SerializeField] private AudioClip swordAttack;
     [SerializeField] private AudioClip heavyAttack;
+    [SerializeField] private AudioClip rustle;
+    [SerializeField] private AudioClip armorRustle;
+    [SerializeField] private AudioClip thud;
+
+    internal void PlaySlapHit(Vector3 position)
+    {
+        if (slapAttack != null) AudioSource.PlayClipAtPoint(slapAttack, position, 0.65f);
+    }
 
     internal void PlaySpawn(CharacterMotion motion, CardData card)
     {
@@ -14,8 +22,12 @@ public sealed class MinionSoundBank : MonoBehaviour
         // The animation event is delivered to the GameObject that owns the Animator.
         var sound = motion.animator.gameObject.AddComponent<MinionAttackSound>();
         bool usesSlap = card.cardId is 1 or 2 or 3 or 4 or 5 or 6 or 7 or 10 or 12 or 13;
-        AudioClip attack = usesSlap ? slapAttack : swordAttack;
-        sound.Initialize(spawnSound, attack, heavyAttack, card.attack, usesSlap ? 1f : 0.8f);
+        AudioClip customAttack = motion.AttackSoundOverride;
+        AudioClip attack = customAttack != null ? customAttack : usesSlap ? slapAttack : swordAttack;
+        bool usesRustle = card.cardId is >= 1 and <= 8 or 10 or 12 or 14 or 18 or 21;
+        AudioClip landing = card.cardId is 22 or 23 ? thud : null;
+        sound.Initialize(spawnSound, attack, customAttack == null ? heavyAttack : null, card.attack, usesSlap ? 1f : 0.8f,
+            usesRustle ? rustle : armorRustle, landing);
         motion.SetSound(sound);
     }
 }

@@ -6,6 +6,8 @@ public class AnchorManager : MonoBehaviour
     [SerializeField] private VisualOffset visualOffset;
     private OVRSpatialAnchor spatialAnchor;
     public bool IsReady { get; private set; }
+    [SerializeField] private FieldEntrance entrance;
+    public bool IsPresenting => entrance != null && entrance.IsPlaying;
 
     // 테이블 테스트하기 편하게 약간 앞으로 밈
     private Vector3 platePosition = new Vector3(0f, 0f, 0f);
@@ -30,5 +32,6 @@ public class AnchorManager : MonoBehaviour
         fieldRoot.transform.localRotation = Quaternion.identity;
         visualOffset.OffsetAdjustment(platePosition, plateRotation);
         IsReady = true;
+        if (entrance != null) entrance.Play(fieldRoot.transform);
     }
 }

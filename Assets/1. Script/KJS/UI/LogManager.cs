@@ -12,7 +12,7 @@ public sealed class LogManager : MonoBehaviour
 
     [SerializeField] private ProductionGameController session;
     [SerializeField] private RectTransform shortBackground;
-    [SerializeField] private GameObject[] fullBackgrounds;
+    [SerializeField] private GameObject fullBackground;
     [SerializeField] private TMP_Text logText;
     [SerializeField] private ScrollRect scroll;
     [SerializeField] private CanvasGroup canvasInput;
@@ -115,7 +115,7 @@ public sealed class LogManager : MonoBehaviour
         bool showHistory = view == View.History;
         bool showNotice = view == View.Notice;
         shortBackground.gameObject.SetActive(showNotice);
-        foreach (var background in fullBackgrounds) background.SetActive(showHistory);
+        fullBackground.SetActive(showHistory);
         scroll.StopMovement();
         scroll.enabled = showHistory;
         scrollInput.SetActive(showHistory);
@@ -124,11 +124,13 @@ public sealed class LogManager : MonoBehaviour
         if (view == View.Hidden) return;
 
         viewport.anchoredPosition = showHistory ? historyPosition : shortBackground.anchoredPosition;
-        viewport.sizeDelta = showHistory ? historySize : new Vector2(historySize.x, shortBackground.rect.height - 20f);
+        viewport.sizeDelta = showHistory ? historySize : shortBackground.rect.size - new Vector2(40f, 20f);
         logText.alignment = showHistory ? TextAlignmentOptions.TopLeft : TextAlignmentOptions.MidlineLeft;
+        logText.overflowMode = showHistory ? TextOverflowModes.Overflow : TextOverflowModes.Ellipsis;
         logText.text = showHistory ? (lines.Count == 0 ? "아직 기록이 없습니다." : string.Join("\n", lines)) : NoticeText();
         var content = scroll.content;
-        content.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, Mathf.Max(viewport.rect.height, logText.preferredHeight));
+        float height = showHistory ? Mathf.Max(viewport.rect.height, logText.preferredHeight) : viewport.rect.height;
+        content.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
         content.anchoredPosition = Vector2.zero;
     }
 

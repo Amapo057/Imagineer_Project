@@ -19,6 +19,8 @@ public sealed class TutorialManager : MonoBehaviour
     [SerializeField] private bool shortTutorial;
 
     private const float TipDuration = 3f;
+    private const float OpeningDrawDuration = 6f;
+    private const float OpponentTipDuration = 5f;
     private const string DeckHint = "카드 덱의 위치를 조정해주세요";
     private const string InspectHint = "카드를 얼굴에 가까이하면 카드의 능력을 볼 수 있습니다";
     private const string DrawHint = "카드를 6장 뽑으세요\n카드는 한장씩 뽑아주세요";
@@ -30,8 +32,11 @@ public sealed class TutorialManager : MonoBehaviour
     private const string ShortEndTurnHint = "턴 종료 버튼을 눌러주세요";
 
     private enum Intro { Deck, Inspect, Draw, Play }
+    private enum OpponentTip { Health, Log, Done }
     private Intro intro;
     private float introTime;
+    private OpponentTip opponentTip;
+    private float opponentTipTime;
     private float spellTime;
     private GameNetworkManager network;
     private GameManager match;
@@ -95,16 +100,17 @@ public sealed class TutorialManager : MonoBehaviour
         markerPanel.alpha = Mathf.MoveTowards(markerPanel.alpha, 0f, fadeStep);
         if (markerPanel.alpha > 0f) return;
         if (markerPanel.gameObject.activeSelf) markerPanel.gameObject.SetActive(false);
-        if (!session.seating.IsReady) return;
+        if (!session.seating.IsReady || session.anchor.IsPresenting) return;
         if (!panelAligned)
         {
             panelAligned = true;
             if (session.seating.PositiveSide) tutorialPanel.transform.Rotate(0f, 180f, 0f, Space.Self);
         }
 
+        bool showingOpponentTip = ShowOpponentTurnHint(game, delta, fadeStep);
         if (shortTutorial)
         {
-            TickShortTutorial(game, fadeStep);
+            TickShortTutorial(game, fadeStep, showingOpponentTip);
             return;
         }
 
@@ -115,20 +121,20 @@ public sealed class TutorialManager : MonoBehaviour
         if (intro == Intro.Play && game.Board.me.ownTurnCount >= 2 && !spellSeen)
             foreach (int id in deck.HeldCards) OnCardDrawn(id);
 
-        bool firstPlayTurn = !game.IsGameOver && intro == Intro.Play && session.CanAct && !endedFirstTurn;
+        bool firstPlayTurn = !showingOpponentTip && !game.IsGameOver && intro == Intro.Play && session.CanAct && !endedFirstTurn;
         bool placing = firstPlayTurn && !deck.HasPlayedCard;
         bool turnDraw = !game.IsGameOver && waitingForTurnDraw && game.State.CurrentPlayer == PlayerSide.Me;
         string hint = GetHint(game, placing, turnDraw);
 
         UpdatePreview(hint == PlaceHint);
-        bool wasFullyVisible = label.text == hint && tutorialPanel.alpha == 1f;
-        FadeTo(hint, fadeStep);
+        bool wasFullyVisible = !showingOpponentTip && label.text == hint && tutorialPanel.alpha == 1f;
+        if (!showingOpponentTip) FadeTo(hint, fadeStep);
         if (wasFullyVisible)
         {
             if ((intro == Intro.Inspect && hint == InspectHint) || (intro == Intro.Draw && hint == DrawHint))
             {
                 introTime += delta;
-                if (introTime >= TipDuration)
+                if (introTime >= (intro == Intro.Draw ? OpeningDrawDuration : TipDuration))
                 {
                     intro = intro == Intro.Inspect ? Intro.Draw : Intro.Play;
                     introTime = 0f;
@@ -144,15 +150,40 @@ public sealed class TutorialManager : MonoBehaviour
         turnArrow.Tick(firstPlayTurn, viewer, fadeStep);
     }
 
-    private void TickShortTutorial(GameManager game, float fadeStep)
+    private void TickShortTutorial(GameManager game, float fadeStep, bool showingOpponentTip)
     {
-        bool firstPlayTurn = session.CanAct && !endedFirstTurn;
+        bool firstPlayTurn = !showingOpponentTip && session.CanAct && !endedFirstTurn;
         bool playedCard = deck.HasPlayedCard;
         string hint = firstPlayTurn ? (playedCard ? ShortEndTurnHint : ShortPlaceHint) : "";
         if (game.IsGameOver && !session.CombatPlaying) hint = resultHint;
-        FadeTo(hint, fadeStep);
+        if (!showingOpponentTip) FadeTo(hint, fadeStep);
         foreach (var arrow in fieldArrows) arrow.Tick(firstPlayTurn && !playedCard, viewer, fadeStep);
         turnArrow.Tick(firstPlayTurn && playedCard, viewer, fadeStep);
+    }
+
+    private bool ShowOpponentTurnHint(GameManager game, float delta, float fadeStep)
+    {
+        if (opponentTip == OpponentTip.Done || !session.Ready || game.IsGameOver ||
+            game.Board.opponent.ownTurnCount == 0 || (!shortTutorial && intro != Intro.Play))
+            return false;
+
+        bool reverse = session.seating.PositiveSide;
+        string hint = opponentTip == OpponentTip.Health
+            ? (reverse ? "왼쪽의 수정은 체력입니다" : "오른쪽의 수정은 체력입니다")
+            : (reverse ? "행동시 오른쪽에 기록이 표시됩니다. 로그버튼을 눌러 전체 기록을 볼 수 있습니다"
+                       : "행동시 왼쪽에 기록이 표시됩니다. 로그버튼을 눌러 전체 기록을 볼 수 있습니다");
+        bool wasFullyVisible = label.text == hint && tutorialPanel.alpha == 1f;
+        FadeTo(hint, fadeStep);
+        if (wasFullyVisible)
+        {
+            opponentTipTime += delta;
+            if (opponentTipTime >= OpponentTipDuration)
+            {
+                opponentTip = opponentTip == OpponentTip.Health ? OpponentTip.Log : OpponentTip.Done;
+                opponentTipTime = 0f;
+            }
+        }
+        return true;
     }
 
     private string GetHint(GameManager game, bool placing, bool turnDraw)
@@ -197,6 +228,8 @@ public sealed class TutorialManager : MonoBehaviour
         Unbind();
         match = game;
         resultHint = "";
+        opponentTip = OpponentTip.Health;
+        opponentTipTime = 0f;
         endedFirstTurn = game.Board.me.ownTurnCount >= 2;
         weaponUsed = spellSeen = waitingForTurnDraw = false;
         spellTime = 0f;

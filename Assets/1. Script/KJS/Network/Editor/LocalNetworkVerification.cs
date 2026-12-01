@@ -21,6 +21,7 @@ public static class LocalNetworkVerification
         public int starts;
         public readonly ProductionWeaponState weapons = new ProductionWeaponState();
         public int weaponMessages, weaponHits;
+        public Vector3? weaponContact;
         public readonly List<string> events=new List<string>();
         public readonly List<int> probes=new List<int>();
         public readonly HashSet<int> spells=new HashSet<int>();
@@ -30,7 +31,13 @@ public static class LocalNetworkVerification
             Reset();
             net.OnGameStartReceived+=side=>{spells.Clear();game=new GameManager(false, new MatchRuleSet { fatigueOnEmptyDraw = false });game.StartGame(side);coin=new SecondPlayerCoin(game);starts++;events.Add("start");};
             net.OnEndTurnReceived+=()=>game.EndTurn();
-            net.OnWeaponStrikeReceived+=(source,lane,turn)=>{weaponMessages++;if(weapons.Strike(game,PlayerSide.Opponent,source,lane,turn))weaponHits++;};
+            net.OnWeaponStrikeReceived+=(source,lane,turn,point)=>
+            {
+                weaponMessages++;
+                if (!weapons.Strike(game,PlayerSide.Opponent,source,lane,turn)) return;
+                weaponHits++;
+                weaponContact = point;
+            };
             net.OnCoinUsedReceived+=()=>coin.TryUse(PlayerSide.Opponent);
             net.OnSpellCastReceived+=(id,lane)=>
             {
@@ -92,10 +99,12 @@ public static class LocalNetworkVerification
             Place(first,cards.GetCardById(19),PlayerSide.Me,3);first.net.SendCardPlayed(19,3);
             Wait(host,client,()=>second.weapons.Pending(second.game,PlayerSide.Opponent)==2,"weapon charges",5);
             int weaponTurn=first.game.TurnNumber;
-            Check(first.net.SendWeaponStrike(15,1,weaponTurn),"Weapon packet send failed");
+            var contact = new Vector3(0.1234f, 0.0987f, -0.2471f);
+            Check(first.net.SendWeaponStrike(15,1,weaponTurn,contact),"Weapon packet send failed");
             Check(first.weapons.Strike(first.game,PlayerSide.Me,15,1,weaponTurn),"Local weapon failed");
             Wait(host,client,()=>second.weaponHits==1,"weapon damage synchronization",5);
             Check(first.game.Board.opponent.lanes[1].currentHealth==cards.GetCardById(5).health-cards.GetCardById(15).attack,"Weapon damage must equal card attack");Equal(host,client);
+            Check(second.weaponContact.HasValue && (second.weaponContact.Value-contact).sqrMagnitude<0.000001f,"Weapon contact position changed in transit");
             first.net.SendWeaponStrike(15,1,weaponTurn);
             first.net.SendWeaponStrike(19,1,weaponTurn-1);
             Wait(host,client,()=>second.weaponMessages==3,"duplicate/stale weapon packets",5);
@@ -104,6 +113,7 @@ public static class LocalNetworkVerification
             Check(first.weapons.Strike(first.game,PlayerSide.Me,19,1,weaponTurn),"Second weapon failed");
             Wait(host,client,()=>second.weaponHits==2,"weapon lethal synchronization",5);
             Check(first.game.Board.opponent.lanes[1]==null,"Weapon did not remove dead target");Equal(host,client);
+            Check(!second.weaponContact.HasValue,"Positionless strike used a stale contact");
             Debug.Log("LOCAL_TCP_WEAPON_PASS: two charges, damage equals card attack, duplicate/stale rejection, lethal board symmetry");
 
             first.game.Board.me.currentCost=8;second.game.Board.opponent.currentCost=8;

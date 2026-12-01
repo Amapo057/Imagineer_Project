@@ -4,6 +4,10 @@ using UnityEngine;
 public sealed class ProductionSpellEffects : MonoBehaviour
 {
     [SerializeField] private GameObject draw, heal, stormCloud, lightning, shockwave;
+    [SerializeField] private GameObject weaponImpact;
+    [SerializeField] private AudioClip weaponSlap, weaponAttack;
+    [SerializeField, Min(0.01f)] private float weaponImpactScale = 0.10f;
+
     private static readonly int EffectOpacity = Shader.PropertyToID("_EffectOpacity");
     private static readonly int MainTex = Shader.PropertyToID("_MainTex");
 
@@ -12,6 +16,32 @@ public sealed class ProductionSpellEffects : MonoBehaviour
         if (card.HasKeyword(CardKeyword.Heal)) PlayOnce(heal, position, 0.055f, 2.4f);
         else if (card.HasKeyword(CardKeyword.Draw) && draw != null) StartCoroutine(PlayDraw(position));
         else if (card.HasKeyword(CardKeyword.Buff)) PlayOnce(shockwave, position, 0.25f, 1.4f);
+    }
+
+    internal void PlayWeaponImpact(Vector3 position)
+    {
+        if (weaponImpact == null) return;
+        var effect = Instantiate(weaponImpact, position, Quaternion.identity, transform);
+        effect.transform.localScale = Vector3.one * weaponImpactScale;
+        foreach (var layer in effect.GetComponentsInChildren<ParticleSystem>())
+        {
+            layer.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = layer.main;
+            main.prewarm = false;
+            main.loop = false;
+            layer.Play(false);
+        }
+
+        var audio = effect.AddComponent<AudioSource>();
+        audio.playOnAwake = false;
+        audio.spatialBlend = 1f;
+        audio.dopplerLevel = 0f;
+        audio.minDistance = 0.35f;
+        audio.maxDistance = 3f;
+        if (weaponSlap != null) audio.PlayOneShot(weaponSlap, 0.65f);
+        if (weaponAttack != null) audio.PlayOneShot(weaponAttack, 0.32f);
+        Destroy(effect, Mathf.Max(1.2f, Mathf.Max(weaponSlap != null ? weaponSlap.length : 0f,
+            weaponAttack != null ? weaponAttack.length : 0f)));
     }
 
     private IEnumerator PlayDraw(Vector3 position)

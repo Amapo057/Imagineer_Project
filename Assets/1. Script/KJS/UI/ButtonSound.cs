@@ -3,11 +3,16 @@ using UnityEngine;
 public sealed class ButtonSound : MonoBehaviour
 {
     [SerializeField] private AudioClip click;
+    [SerializeField] private AudioClip modelClick;
     private static AudioSource source;
 
-    public void PlayClick()
+    public void PlayClick() => Play(click);
+
+    public void PlayModelClick() => Play(modelClick);
+
+    private static void Play(AudioClip clip)
     {
-        if (click == null) return;
+        if (clip == null) return;
         if (source == null)
         {
             var player = new GameObject("Button Audio");
@@ -16,6 +21,6 @@ public sealed class ButtonSound : MonoBehaviour
             source.playOnAwake = false;
             source.spatialBlend = 0f;
         }
-        source.PlayOneShot(click);
+        source.PlayOneShot(clip);
     }
 }

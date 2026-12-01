@@ -29,7 +29,7 @@ public sealed class ProductionWeaponInput : MonoBehaviour
         foreach (var slot in slots)
             if (session.Game.Board.opponent.lanes[slot.lane] != null && Contains(slot.transform, position)) { target = slot.lane; break; }
         // Arming/closing a fist already over a target cannot cause an accidental hit.
-        if (active && previousLane == -1 && target >= 0) session.TryStrikeWeapon(target);
+        if (active && previousLane == -1 && target >= 0) session.TryStrikeWeapon(target, position);
         active = true; previousLane = target;
     }
 }

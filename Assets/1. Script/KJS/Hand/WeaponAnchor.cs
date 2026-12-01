@@ -22,9 +22,9 @@ public sealed class WeaponAnchor : MonoBehaviour
             return;
         }
 
-        int target = FindTarget(weaponManager.EquippedHitbox);
+        int target = FindTarget(weaponManager.EquippedHitbox, out var contactPoint);
         // 주먹을 쥘 때 이미 겹쳐 있으면, 무기를 뺐다가 다시 닿아야 한다.
-        if (source == previousWeapon && previousTarget < 0 && target >= 0 && session.TryStrikeWeapon(target))
+        if (source == previousWeapon && previousTarget < 0 && target >= 0 && session.TryStrikeWeapon(target, contactPoint))
         {
             weaponManager.ShowEquippedWeapon(session.EquippedWeaponCardId, false);
             previousTarget = previousWeapon = -1;
@@ -34,8 +34,9 @@ public sealed class WeaponAnchor : MonoBehaviour
         previousWeapon = source;
     }
 
-    private int FindTarget(BoxCollider hitbox)
+    private int FindTarget(BoxCollider hitbox, out Vector3 contactPoint)
     {
+        contactPoint = default;
         if (hitbox == null || !hitbox.enabled || !hitbox.gameObject.activeInHierarchy) return -1;
 
         var hitboxTransform = hitbox.transform;
@@ -47,6 +48,7 @@ public sealed class WeaponAnchor : MonoBehaviour
             hitboxTransform.rotation, Physics.AllLayers, QueryTriggerInteraction.Collide);
         int target = -1;
         float nearest = float.PositiveInfinity;
+        Collider selected = null;
         for (int i = 0; i < count; i++)
         {
             var contact = contacts[i];
@@ -56,7 +58,24 @@ public sealed class WeaponAnchor : MonoBehaviour
             if (distance >= nearest) continue;
             nearest = distance;
             target = view.lane;
+            selected = contact;
         }
+        if (selected != null) contactPoint = ImpactPoint(hitbox, selected, center);
         return target;
+    }
+
+    internal static Vector3 ImpactPoint(BoxCollider weapon, Collider target, Vector3 center)
+    {
+        var pose = weapon.transform;
+        var body = target.transform;
+        if (Physics.ComputePenetration(weapon, pose.position, pose.rotation, target, body.position, body.rotation,
+            out var direction, out var depth))
+        {
+            // Sample the contact from just outside the overlap, even when the weapon center is inside the target.
+            var separated = pose.position + direction * (depth + 0.001f);
+            var weaponEdge = Physics.ClosestPoint(target.bounds.center, weapon, separated, pose.rotation);
+            return target.ClosestPoint(weaponEdge);
+        }
+        return target.ClosestPoint(center);
     }
 }

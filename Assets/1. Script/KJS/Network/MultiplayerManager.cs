@@ -72,7 +72,12 @@ public sealed class MultiplayerManager : MonoBehaviour
         VRGameSession.ConsumePhysicalCard(PlayerSide.Opponent);
         if (data.HasKeyword(CardKeyword.Draw)) game.DrawCards(PlayerSide.Opponent, 1);
         if (data.HasKeyword(CardKeyword.Heal)) game.ApplyHealToLeftAlly(PlayerSide.Opponent, lane, card.currentAttack);
-        if (data.HasKeyword(CardKeyword.FrontDamage)) game.ApplyFrontDamage(PlayerSide.Opponent, lane, card.currentAttack);
+        if (data.HasKeyword(CardKeyword.FrontDamage))
+        {
+            var flow = ProductionGameController.Current;
+            if (flow != null) flow.ApplyFrontDamage(PlayerSide.Opponent, lane, card.currentAttack);
+            else game.ApplyFrontDamage(PlayerSide.Opponent, lane, card.currentAttack);
+        }
         ProductionGameController.Current?.ArmWeapon(PlayerSide.Opponent, data);
         OnLog?.Invoke($"상대 {data.cardName} · {lane + 1}번 칸 배치");
     }
@@ -174,7 +179,9 @@ public sealed class MultiplayerManager : MonoBehaviour
 
     public void Rematch()
     {
-        if (ProductionGameController.Current?.CombatPlaying == true || !VRGameSession.NetworkPlayAllowed) return;
+        var flow = ProductionGameController.Current;
+        if (flow?.CombatPlaying == true || !VRGameSession.NetworkPlayAllowed) return;
+        if (flow?.IsBotMatch == true) { flow.Rematch(); return; }
         if (network.Connected) network.SendRematch();
         ResetGame();
     }

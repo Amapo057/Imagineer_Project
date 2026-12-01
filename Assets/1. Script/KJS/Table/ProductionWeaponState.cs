@@ -22,6 +22,11 @@ public sealed class ProductionWeaponState
     }
     public int Pending(GameManager current, PlayerSide side) { Sync(current); return charges[(int)side].Count; }
     public int Source(GameManager current, PlayerSide side) => Pending(current, side) == 0 ? -1 : charges[(int)side].Peek().id;
+    internal IEnumerable<int> Sources(GameManager current, PlayerSide side)
+    {
+        Sync(current);
+        foreach (var charge in charges[(int)side]) yield return charge.id;
+    }
     public bool CanStrike(GameManager current, PlayerSide side, int source, int lane, int expectedTurn)
     {
         Sync(current);

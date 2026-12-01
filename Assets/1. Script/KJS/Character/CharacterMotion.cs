@@ -9,6 +9,8 @@ namespace KJH.Characters
         public Animator animator;
         public AnimationClip attackClip;
         public AnimationClip hitClip;
+        [SerializeField] AudioClip attackSoundOverride;
+        internal AudioClip AttackSoundOverride => attackSoundOverride;
         [SerializeField] Transform hitRecoil;
         [SerializeField, Tooltip("Move in from behind and below the slot when summoned.")]
         bool moveOnSummon = true;

@@ -78,10 +78,13 @@ public sealed class MinionSummon : MonoBehaviour
         }
     }
 
-    private void OnDisable()
+    internal void Finish()
     {
         if (!playing) return;
         Apply(FadeDuration);
         playing = false;
+        Destroy(this);
     }
+
+    private void OnDisable() => Finish();
 }

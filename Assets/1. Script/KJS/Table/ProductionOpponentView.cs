@@ -7,6 +7,7 @@ public sealed class ProductionOpponentView : MonoBehaviour
     public float modelScale = 0.1f;
     CardInstance displayed;
     GameObject model;
+    internal GameObject ShownModel => model;
     internal bool IsModelCollider(Collider contact) => model != null && contact.transform.IsChildOf(model.transform) &&
         VRGameSession.Game.Board.opponent.lanes[lane]?.IsAlive == true;
     void Update()

@@ -18,5 +18,6 @@ public static class NetMsg
     public const string DrawConfirmed = "DRAW_CONFIRMED";
     public const string DeckRemaining = "DECK_REMAINING";
     public const string CardPlayed = "CARD_PLAYED"; // 카드 낸 것 (카드ID, 라인 인덱스)
+    public const string DefeatedCardRemoved = "DEFEATED_CARD_REMOVED";
     public const string Rematch = "REMATCH";       // 재대결 요청 - 받은 쪽(특히 호스트)이 게임을 새로 초기화함
 }

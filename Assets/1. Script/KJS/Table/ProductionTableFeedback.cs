@@ -19,7 +19,10 @@ public sealed class ProductionTableFeedback : MonoBehaviour
         public Color pulse;
         public CardInstance combatCard;
         public int combatAttack, combatHealth;
-        public CardInstance weaponDefeat;
+        public CardInstance defeating;
+        public int deadCardId;
+        public int removedCardId;
+        public float botRemovalAt;
         public CardInstance spellCard;
         public int spellHealth;
     }
@@ -42,11 +45,12 @@ public sealed class ProductionTableFeedback : MonoBehaviour
     ProductionGameController session;
     ProductionGameUI ui;
     ProductionSpellEffects spells;
+    MinionSoundBank sounds;
     GameManager game;
     int lastTurn = -1;
     readonly Color mine = new Color(0.15f, 0.85f, 0.82f), enemy = new Color(1f, 0.57f, 0.25f);
     public int LaneCount => lanes.Count;
-    private bool IsCombatPlaying => strikes.Count > 0 && HandlesCombat(game);
+    internal bool IsCombatPlaying => strikes.Count > 0 && game == session.Game;
     public bool IsPlaying => IsCombatPlaying || spellPlayback != null;
     internal event System.Action<PlayerSide> HeroHitShown;
     internal event System.Action<string> LogShown;
@@ -59,9 +63,10 @@ public sealed class ProductionTableFeedback : MonoBehaviour
         if (session != null) return;
         session = flow; ui = menu;
         spells = GetComponent<ProductionSpellEffects>();
+        sounds = GetComponent<MinionSoundBank>();
         session.TableFeedback = this;
-        foreach (var slot in FindObjectsByType<ProductionCardSlot>(FindObjectsSortMode.None)) Add(slot.transform, PlayerSide.Me, slot.lane);
-        foreach (var slot in FindObjectsByType<ProductionOpponentView>(FindObjectsSortMode.None)) Add(slot.transform, PlayerSide.Opponent, slot.lane);
+        foreach (var slot in FindObjectsByType<ProductionCardSlot>(FindObjectsInactive.Include, FindObjectsSortMode.None)) Add(slot.transform, PlayerSide.Me, slot.lane);
+        foreach (var slot in FindObjectsByType<ProductionOpponentView>(FindObjectsInactive.Include, FindObjectsSortMode.None)) Add(slot.transform, PlayerSide.Opponent, slot.lane);
         BindGame();
     }
     void Add(Transform anchor, PlayerSide side, int index)
@@ -92,7 +97,14 @@ public sealed class ProductionTableFeedback : MonoBehaviour
         lastTurn = -1;
         game.OnMinionAttacked += Attack; game.OnMinionHit += Hit; game.OnFaceHit += FaceHit;
         game.OnSpellCast += Spell; game.OnGameOver += End;
-        foreach (var lane in lanes) { lane.card = null; lane.pulseUntil = 0; lane.weaponDefeat = null; }
+        foreach (var lane in lanes)
+        {
+            lane.card = null;
+            lane.pulseUntil = 0;
+            lane.defeating = null;
+            lane.deadCardId = lane.removedCardId = 0;
+            lane.botRemovalAt = 0f;
+        }
     }
     void LateUpdate()
     {
@@ -100,6 +112,7 @@ public sealed class ProductionTableFeedback : MonoBehaviour
         BindGame();
         if (!IsCombatPlaying) CancelPlayback();
         else if (playback == null) playback = StartCoroutine(PlayCombat());
+        if (session.IsBotMatch) RemoveDefeatedBotCards();
         if (ui == null) return;
         if (!IsPlaying && session.Ready && !game.IsGameOver && lastTurn != game.TurnNumber)
         { lastTurn = game.TurnNumber; ui.ShowFeedback(game.State.CurrentPlayer == PlayerSide.Me ? "내 턴 시작 · 카드를 뽑고 행동하세요" : "상대 턴 · 전투를 지켜보세요"); }
@@ -145,8 +158,42 @@ public sealed class ProductionTableFeedback : MonoBehaviour
         var current = session.Game;
         var lane = game == current ? FindLane(side, index) : null;
         if (lane?.spellCard != null) return lane.spellCard;
-        var card = IsCombatPlaying ? lane?.combatCard : current.Board.GetBoard(side).lanes[index];
-        return card ?? lane?.weaponDefeat;
+        if (lane?.defeating != null) return lane.defeating;
+        return IsCombatPlaying ? lane?.combatCard : current.Board.GetBoard(side).lanes[index];
+    }
+
+    internal bool ShowsDefeatedSlot(PlayerSide side, int index)
+    {
+        var lane = game == session.Game ? FindLane(side, index) : null;
+        return ShowsDefeatedSlot(lane);
+    }
+
+    private bool ShowsDefeatedSlot(Lane lane) =>
+        lane != null && lane.deadCardId != 0 && lane.deadCardId != lane.removedCardId &&
+        DisplayedCard(lane.side, lane.index) == null;
+
+    private void RemoveDefeatedBotCards()
+    {
+        float now = Time.unscaledTime;
+        foreach (var lane in lanes)
+        {
+            if (lane.side != PlayerSide.Opponent || !ShowsDefeatedSlot(lane)) continue;
+            if (lane.botRemovalAt == 0f) lane.botRemovalAt = now + 0.9f;
+            else if (now >= lane.botRemovalAt) lane.removedCardId = lane.deadCardId;
+        }
+    }
+
+    internal bool AwaitsCardRemoval(PlayerSide side, int index, int cardId)
+    {
+        var lane = game == session.Game ? FindLane(side, index) : null;
+        return lane != null && lane.deadCardId == cardId && lane.removedCardId != cardId;
+    }
+
+    internal void CardRemoved(PlayerSide side, int index, int cardId)
+    {
+        BindGame();
+        var lane = FindLane(side, index);
+        if (lane != null && lane.deadCardId == cardId) lane.removedCardId = cardId;
     }
     internal int DisplayedHeroHealth(PlayerSide side) =>
         IsCombatPlaying ? heroHealth[(int)side] : session.Game.Board.GetBoard(side).HeroHealth;
@@ -182,18 +229,22 @@ public sealed class ProductionTableFeedback : MonoBehaviour
     }
     void Hit(PlayerSide side, int index)
     {
-        if (deferringSpellHit) return;
         var lane = FindLane(side, index);
         if (lane == null) return;
+        var target = game.Board.GetBoard(side).lanes[index];
+        if (target == null) return;
+        if (!target.IsAlive) RecordDefeat(lane, target);
+        if (deferringSpellHit) return;
         if (IsCombatPlaying && game.State.CurrentPhase == TurnPhase.Combat)
         {
             var strike = strikes[strikes.Count - 1];
-            int health = game.Board.GetBoard(side).lanes[index].currentHealth;
+            int health = target.currentHealth;
             if (lane == strike.attacker) strike.attackerHealth = health;
             if (lane == strike.defender) strike.defenderHealth = health;
             return;
         }
         Pulse(lane, new Color(1f, 0.22f, 0.22f));
+        if (HandlesCombat(game)) PlayLaneHit(side, index, target);
     }
     IEnumerator PlayCombat()
     {
@@ -224,8 +275,8 @@ public sealed class ProductionTableFeedback : MonoBehaviour
                 LogShown?.Invoke($"{SideLabel(strike.attacker.side)} {strike.attacker.index + 1}번 칸 {CardName(strike.attacker)} → {CardName(strike.defender)} -{outgoing} · {CardName(strike.attacker)} -{incoming}");
             if (attack == null) yield return new WaitForSeconds(0.10f);
             while (attack != null && (attack.IsPlaying || attack.IsAttackAnimating)) yield return null;
-            if (strike.attackerHealth <= 0) strike.attacker.combatCard = null;
-            if (strike.defenderHealth <= 0) strike.defender.combatCard = null;
+            if (strike.attackerHealth <= 0) BeginDefeat(strike.attacker, strike.attacker.combatCard, react: false);
+            while (strike.attacker.defeating != null || strike.defender?.defeating != null) yield return null;
         }
         playback = null;
         strikes.Clear();
@@ -238,7 +289,11 @@ public sealed class ProductionTableFeedback : MonoBehaviour
         lane.combatHealth = Mathf.Max(0, health.Value);
         Pulse(lane, new Color(1f, 0.22f, 0.22f));
         ShowDamagePopup(lane, damage);
-        if (playHit) lane.anchor.GetComponentInChildren<CharacterMotion>()?.Hit();
+        if (playHit)
+        {
+            if (health.Value <= 0) BeginDefeat(lane, lane.combatCard, react: true);
+            else lane.anchor.GetComponentInChildren<CharacterMotion>()?.Hit();
+        }
         return damage;
     }
 
@@ -310,12 +365,18 @@ public sealed class ProductionTableFeedback : MonoBehaviour
         playback = null;
         strikes.Clear();
     }
-    public void WeaponImpact(PlayerSide side, int index, CardInstance target, int damage = 0)
+    public void WeaponImpact(PlayerSide side, int index, CardInstance target, int damage = 0, Vector3? contactPoint = null)
     {
         if (!Application.isPlaying || !isActiveAndEnabled) return;
         BindGame();
         var lane = FindLane(side, index);
         if (lane == null || target == null) return;
+        if (spells != null)
+        {
+            var model = lane.anchor.GetComponentInChildren<CharacterMotion>();
+            var body = model != null ? model.GetComponentInChildren<Collider>() : null;
+            spells.PlayWeaponImpact(contactPoint ?? body?.bounds.center ?? lane.anchor.position + Vector3.up * 0.10f);
+        }
         Pulse(lane, new Color(1f, 0.22f, 0.22f));
         if (damage > 0)
         {
@@ -323,21 +384,80 @@ public sealed class ProductionTableFeedback : MonoBehaviour
             LogShown?.Invoke($"{SideLabel(side)} {index + 1}번 칸 {target.data.cardName} · 무기 피해 -{damage}");
         }
 
-        // Damage has already been applied. Keep only the defeated card's presentation.
-        if (!target.IsAlive) lane.weaponDefeat = target;
-        StartCoroutine(PlayWeaponHit(lane, target));
+        PlayLaneHit(side, index, target);
     }
-    IEnumerator PlayWeaponHit(Lane lane, CardInstance target)
+
+    internal void FrontDamageImpact(PlayerSide side, int index, CardInstance target)
+    {
+        BindGame();
+        var lane = FindLane(side, index);
+        if (lane == null) return;
+        sounds?.PlaySlapHit(lane.anchor.position + Vector3.up * 0.10f);
+
+        if (target.IsAlive && lane.anchor.GetComponentInChildren<CharacterMotion>() == null)
+        {
+            StartCoroutine(PlayFrontDamageHitWhenShown(lane, target, game));
+            return;
+        }
+
+        PlayLaneHit(side, index, target);
+    }
+
+    private IEnumerator PlayFrontDamageHitWhenShown(Lane lane, CardInstance target, GameManager match)
     {
         yield return null;
-        if (isActiveAndEnabled && DisplayedCard(lane.side, lane.index) == target)
+        if (game == match && session.Game == match && target.IsAlive &&
+            match.Board.GetBoard(lane.side).lanes[lane.index] == target)
+            PlayLaneHit(lane.side, lane.index, target);
+    }
+
+    internal void PlayLaneHit(PlayerSide side, int index, CardInstance target)
+    {
+        if (target == null) return;
+        BindGame();
+        var lane = FindLane(side, index);
+        if (lane == null) return;
+        if (target.IsAlive) lane.anchor.GetComponentInChildren<CharacterMotion>()?.Hit();
+        else BeginDefeat(lane, target, react: true);
+    }
+
+    private static void RecordDefeat(Lane lane, CardInstance target)
+    {
+        if (lane.deadCardId == target.data.cardId) return;
+        lane.deadCardId = target.data.cardId;
+        lane.removedCardId = 0;
+        lane.botRemovalAt = 0f;
+    }
+
+    private void BeginDefeat(Lane lane, CardInstance target, bool react)
+    {
+        if (target == null || lane.defeating == target) return;
+        RecordDefeat(lane, target);
+        lane.defeating = target;
+        StartCoroutine(PlayDefeat(lane, target, game, react));
+    }
+
+    private IEnumerator PlayDefeat(Lane lane, CardInstance target, GameManager match, bool react)
+    {
+        // Allow the slot to instantiate a card that died on the same frame it was played.
+        yield return null;
+        if (game != match || lane.defeating != target) yield break;
+        if (DisplayedCard(lane.side, lane.index) == target)
         {
-            var motion = lane.anchor.GetComponentInChildren<CharacterMotion>();
-            motion?.Hit();
-            while (lane.weaponDefeat == target && motion != null && motion.IsPlaying &&
-                DisplayedCard(lane.side, lane.index) == target) yield return null;
+            var model = lane.anchor.GetComponent<ProductionCardSlot>()?.ShownModel ??
+                lane.anchor.GetComponent<ProductionOpponentView>()?.ShownModel;
+            if (model != null)
+            {
+                var effect = model.AddComponent<MinionDefeat>();
+                effect.Play(react);
+                while (effect != null && !effect.Complete && game == match && lane.defeating == target)
+                    yield return null;
+            }
         }
-        if (lane.weaponDefeat == target) lane.weaponDefeat = null;
+        if (game != match || lane.defeating != target) yield break;
+        if (lane.combatCard == target) lane.combatCard = null;
+        if (lane.spellCard == target) lane.spellCard = null;
+        lane.defeating = null;
     }
     void FaceHit(PlayerSide side)
     {
@@ -364,7 +484,12 @@ public sealed class ProductionTableFeedback : MonoBehaviour
             }
         bool cast;
         deferringSpellHit = lightning;
-        try { cast = VRGameSession.TryCastPhysicalSpell(card, side, index); }
+        try
+        {
+            cast = session.IsBotMatch && side == PlayerSide.Opponent
+                ? game.TryCastSpell(card, side, index)
+                : VRGameSession.TryCastPhysicalSpell(card, side, index);
+        }
         finally { deferringSpellHit = false; }
         if (!cast) return false;
         if (spells == null) return true;
@@ -395,8 +520,8 @@ public sealed class ProductionTableFeedback : MonoBehaviour
         {
             hit.lane.spellHealth = Mathf.Max(0, hit.card.currentHealth);
             Pulse(hit.lane, new Color(1f, 0.22f, 0.22f));
-            hit.lane.anchor.GetComponentInChildren<CharacterMotion>()?.Hit();
             if (hit.card.IsAlive) hit.lane.spellCard = null;
+            PlayLaneHit(hit.lane.side, hit.lane.index, hit.card);
         }
         bool waiting;
         do
@@ -404,9 +529,7 @@ public sealed class ProductionTableFeedback : MonoBehaviour
             waiting = false;
             foreach (var hit in targets)
             {
-                if (hit.lane.spellCard == null) continue;
-                if (hit.lane.anchor.GetComponentInChildren<CharacterMotion>()?.IsPlaying == true) waiting = true;
-                else hit.lane.spellCard = null;
+                if (hit.lane.defeating == hit.card) waiting = true;
             }
             if (waiting) yield return null;
         }
@@ -437,7 +560,7 @@ public sealed class ProductionTableFeedback : MonoBehaviour
         CancelPlayback();
         CancelSpell();
         ClearDamagePopups();
-        foreach (var lane in lanes) lane.weaponDefeat = null;
+        foreach (var lane in lanes) lane.defeating = null;
     }
     void OnDestroy() => Unbind();
 }

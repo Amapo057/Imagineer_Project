@@ -21,7 +21,7 @@ public class StartNetworkPanel : MonoBehaviour
         network = GameNetworkManager.Instance;
         network.EnableStartSceneFlow();
         network.ConfigureMatch(cardDatabase);
-        if (network.DeveloperMode) network.RetryConnection();
+        if (network.IsOffline) network.RetryConnection();
         network.OnLoadMainGameReceived += LoadMainGame;
     }
 
@@ -47,6 +47,14 @@ public class StartNetworkPanel : MonoBehaviour
         if (loadingMainGame) return;
         network.EnableDeveloperMode();
         LoadGame("2 ShortGame");
+    }
+
+    public void StartBotGame()
+    {
+        if (loadingMainGame) return;
+        BotModelConnection.AddressOverride = remoteIp;
+        network.SuspendForBotMatch();
+        LoadGame("3 BotGame");
     }
 
     private void LoadMainGame() => LoadGame("1 MainGame");

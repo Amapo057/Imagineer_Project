@@ -34,9 +34,7 @@ internal sealed class TutorialArrow
         if (view.gameObject.activeSelf != active) view.gameObject.SetActive(active);
         if (!active) return;
         float bob = Mathf.Sin(Time.unscaledTime * 5f) * 0.006f;
-        Vector3 at = target.position + Vector3.up * (height + bob);
-        Vector3 direction = at - viewer.position;
-        if (direction.sqrMagnitude > 0.0001f)
-            view.SetPositionAndRotation(at, Quaternion.LookRotation(direction, viewer.up));
+        view.position = target.position + Vector3.up * (height + bob);
+        ArrowFacing.FaceViewer(view, viewer);
     }
 }

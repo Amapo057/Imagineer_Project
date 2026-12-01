@@ -11,7 +11,8 @@ public static class VRGameSession
 {
     public static bool RequireNetwork { get; set; }
     public static bool NetworkReady { get; set; }
-    public static bool NetworkPlayAllowed => !RequireNetwork || (NetworkReady && (GameNetworkManager.Instance.Connected || GameNetworkManager.Instance.DeveloperMode));
+    public static bool NetworkPlayAllowed => !RequireNetwork || (NetworkReady &&
+        (ProductionGameController.Current?.IsBotMatch == true || GameNetworkManager.Instance.Connected || GameNetworkManager.Instance.DeveloperMode));
     private static GameManager instance;
     private static KJH.Balancing.SecondPlayerCoin coin;
     private static readonly HashSet<int> usedPhysicalSpells = new HashSet<int>();
@@ -24,7 +25,8 @@ public static class VRGameSession
     private static bool usesTrackedDeck;
     internal static event System.Action<PlayerSide, int> PhysicalFatigueApplied;
 
-    private static void CreateGame(PlayerSide firstPlayer, bool trackDeck = false, int startingMana = 1)
+    private static void CreateGame(PlayerSide firstPlayer, bool trackDeck = false, int startingMana = 1,
+        IReadOnlyList<CardData> botDeck = null)
     {
         usedPhysicalSpells.Clear();
         System.Array.Clear(pendingDraws, 0, 2);
@@ -37,8 +39,10 @@ public static class VRGameSession
         // The physical deck is accounted by draw requests below, not a digital deck.
         instance = new GameManager(resourceExhaustionDrawEnabled: false,
             rules: new MatchRuleSet { fatigueOnEmptyDraw = false, coinExceedsCap = false });
+        if (botDeck != null) BindBotDeck(instance, botDeck);
         instance.OnDrawRequested += (side, count) =>
         {
+            if (botDeck != null && side == PlayerSide.Opponent) return;
             int i = (int)side;
             if (usesTrackedDeck)
             {
@@ -79,11 +83,38 @@ public static class VRGameSession
         coin = new KJH.Balancing.SecondPlayerCoin(instance);
     }
 
+    private static void BindBotDeck(GameManager game, IReadOnlyList<CardData> cards)
+    {
+        var board = game.Board.opponent;
+        board.deck.AddRange(cards);
+        int fatigue = 0;
+        game.OnDrawRequested += (side, count) =>
+        {
+            if (side != PlayerSide.Opponent) return;
+            int draws = Mathf.Min(count, game.Rules.maxHandSize - board.hand.Count);
+            fatigue = Mathf.Max(0, draws - board.deck.Count);
+            if (board.deck.Count == 0) ApplyPendingFatigue();
+        };
+        game.OnCardDrawn += (side, _) =>
+        {
+            if (side == PlayerSide.Opponent && board.deck.Count == 0) ApplyPendingFatigue();
+        };
+
+        void ApplyPendingFatigue()
+        {
+            if (fatigue == 0) return;
+            ApplyFatigue(PlayerSide.Opponent, board.fatigueDamage + fatigue);
+            fatigue = 0;
+        }
+    }
+
     public static int PendingPhysicalDraws(PlayerSide side) { var game = Game; return pendingDraws[(int)side]; }
     public static int ConfirmedPhysicalDraws(PlayerSide side) { var game = Game; return confirmedDraws[(int)side]; }
     public static int RemainingPhysicalDeck(PlayerSide side)
     {
         var game = Game;
+        if (side == PlayerSide.Opponent && ProductionGameController.Current?.IsBotMatch == true)
+            return game.Board.opponent.deck.Count;
         return usesTrackedDeck ? trackedDeckRemaining[(int)side] : GameRules.DeckSize - confirmedDraws[(int)side];
     }
 
@@ -202,4 +233,7 @@ public static class VRGameSession
     {
         CreateGame(PlayerSide.Me, trackDeck, startingMana);
     }
+
+    internal static void StartBotMatch(bool trackDeck, IReadOnlyList<CardData> botDeck) =>
+        CreateGame(PlayerSide.Me, trackDeck, botDeck: botDeck);
 }

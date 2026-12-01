@@ -34,9 +34,8 @@ namespace KJH.Characters
         {
             var feedback = ProductionGameController.Current?.TableFeedback;
             if (feedback?.DefersSpellHit(subscribed) == true) return;
-            if (subscribed.State.CurrentPhase == TurnPhase.Combat &&
-                (player == subscribed.State.CurrentPlayer ||
-                 feedback?.HandlesCombat(subscribed) == true)) return;
+            if (feedback?.HandlesCombat(subscribed) == true ||
+                (subscribed.State.CurrentPhase == TurnPhase.Combat && player == subscribed.State.CurrentPlayer)) return;
             if (player == side && lane == laneIndex)
                 GetComponentInChildren<CharacterMotion>()?.Hit();
         }
