@@ -2002,8 +2002,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::DeckManager
   deckSlot: {fileID: 1242150520}
   marker: {fileID: 1112192441}
-  leftHand: {fileID: 2080429870}
-  rightHand: {fileID: 1832443540}
 --- !u!1 &444470714
 GameObject:
   m_ObjectHideFlags: 0
@@ -4203,7 +4201,7 @@ Transform:
   m_GameObject: {fileID: 750723321}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 1, z: 0, w: -0.00000004371139}
-  m_LocalPosition: {x: 0.1465, y: -0.005, z: 0.2021}
+  m_LocalPosition: {x: 0.1465, y: -0.005, z: 0.2094}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -7453,7 +7451,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::LogManager
   session: {fileID: 140486636}
   shortBackground: {fileID: 1996133451}
-  fullBackground: {fileID: 0}
+  fullBackground: {fileID: 2023547290}
   logText: {fileID: 2120512984}
   scroll: {fileID: 1311649004}
   canvasInput: {fileID: 736986504}
@@ -9492,7 +9490,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 2045164260965361248, guid: 80f85390cd569466a877930234d656f7, type: 3}
       propertyPath: m_margin.z
-      value: -42.13199
+      value: -88.23268
       objectReference: {fileID: 0}
     - target: {fileID: 2045164260965361248, guid: 80f85390cd569466a877930234d656f7, type: 3}
       propertyPath: m_hasFontAssetChanged
@@ -9508,7 +9506,7 @@ PrefabInstance:
       objectReference: {fileID: 1112192441}
     - target: {fileID: 4824326488386198065, guid: 80f85390cd569466a877930234d656f7, type: 3}
       propertyPath: m_AnchoredPosition.x
-      value: -172
+      value: -191
       objectReference: {fileID: 0}
     - target: {fileID: 5454067223302767679, guid: 80f85390cd569466a877930234d656f7, type: 3}
       propertyPath: m_IsKinematic
@@ -10829,7 +10827,7 @@ Transform:
   m_GameObject: {fileID: 1998642259}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: -0.1465, y: -0.005, z: -0.2021}
+  m_LocalPosition: {x: -0.1465, y: -0.005, z: -0.2094}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []

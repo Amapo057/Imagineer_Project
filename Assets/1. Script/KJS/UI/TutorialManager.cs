@@ -21,6 +21,7 @@ public sealed class TutorialManager : MonoBehaviour
     private const float TipDuration = 3f;
     private const float OpeningDrawDuration = 6f;
     private const float OpponentTipDuration = 5f;
+    private const float TurnDrawArrowDuration = 7f;
     private const string DeckHint = "카드 덱의 위치를 조정해주세요";
     private const string InspectHint = "카드를 얼굴에 가까이하면 카드의 능력을 볼 수 있습니다";
     private const string DrawHint = "카드를 6장 뽑으세요\n카드는 한장씩 뽑아주세요";
@@ -51,8 +52,10 @@ public sealed class TutorialManager : MonoBehaviour
     private bool endedFirstTurn;
     private bool weaponUsed;
     private bool spellSeen;
-    private bool waitingForTurnDraw;
+    private float turnDrawUntil;
     private int confirmedAtTurnStart;
+    private int effectDrawStart;
+    private int effectDrawTarget;
     private bool returningToStart;
     private string resultHint = "";
 
@@ -62,11 +65,11 @@ public sealed class TutorialManager : MonoBehaviour
         tutorialPanel.alpha = 0f;
         viewer = session.seating.head.transform;
         deck = session.Deck;
+        if (deckPoint != null) deckArrow = new TutorialArrow(arrowTemplate, transform, deckPoint, 0f);
         if (!shortTutorial)
         {
             preview = cardDetails.CreateTutorialCard(previewPoint);
             preview.gameObject.SetActive(false);
-            deckArrow = new TutorialArrow(arrowTemplate, transform, deckPoint, 0f);
         }
         turnArrow = new TutorialArrow(arrowTemplate, transform, turnButtonPoint, 0.05f, red: true);
         fieldArrows = new TutorialArrow[fieldPoints.Length];
@@ -80,6 +83,7 @@ public sealed class TutorialManager : MonoBehaviour
         network.OnLoadStartSceneReceived += LoadStartScene;
         if (network.StartSceneReturnPending) LoadStartScene();
         if (!shortTutorial && deck != null) deck.CardDrawn += OnCardDrawn;
+        VRGameSession.PhysicalDrawsAllocated += OnDrawsAllocated;
     }
 
     private void Update() => Tick(Time.unscaledDeltaTime);
@@ -107,15 +111,17 @@ public sealed class TutorialManager : MonoBehaviour
             if (session.seating.PositiveSide) tutorialPanel.transform.Rotate(0f, 180f, 0f, Space.Self);
         }
 
-        bool showingOpponentTip = ShowOpponentTurnHint(game, delta, fadeStep);
+        int confirmed = VRGameSession.ConfirmedPhysicalDraws(PlayerSide.Me);
+        bool myTurn = !game.IsGameOver && game.State.CurrentPlayer == PlayerSide.Me;
+        bool turnDraw = myTurn && Time.unscaledTime < turnDrawUntil && confirmed == confirmedAtTurnStart;
+        int effectDrawRemaining = myTurn ? Mathf.Max(0, effectDrawTarget - Mathf.Max(confirmed, effectDrawStart)) : 0;
+        bool showingOpponentTip = (shortTutorial || effectDrawRemaining == 0) && ShowOpponentTurnHint(game, delta, fadeStep);
         if (shortTutorial)
         {
+            deckArrow?.Tick(effectDrawRemaining > 0, viewer, fadeStep);
             TickShortTutorial(game, fadeStep, showingOpponentTip);
             return;
         }
-
-        if (waitingForTurnDraw && VRGameSession.ConfirmedPhysicalDraws(PlayerSide.Me) > confirmedAtTurnStart)
-            waitingForTurnDraw = false;
 
         if (intro == Intro.Deck && deck.HasVisibleCardInSlot(session.Database)) intro = Intro.Inspect;
         if (intro == Intro.Play && game.Board.me.ownTurnCount >= 2 && !spellSeen)
@@ -123,8 +129,7 @@ public sealed class TutorialManager : MonoBehaviour
 
         bool firstPlayTurn = !showingOpponentTip && !game.IsGameOver && intro == Intro.Play && session.CanAct && !endedFirstTurn;
         bool placing = firstPlayTurn && !deck.HasPlayedCard;
-        bool turnDraw = !game.IsGameOver && waitingForTurnDraw && game.State.CurrentPlayer == PlayerSide.Me;
-        string hint = GetHint(game, placing, turnDraw);
+        string hint = GetHint(game, placing, turnDraw, effectDrawRemaining);
 
         UpdatePreview(hint == PlaceHint);
         bool wasFullyVisible = !showingOpponentTip && label.text == hint && tutorialPanel.alpha == 1f;
@@ -145,7 +150,7 @@ public sealed class TutorialManager : MonoBehaviour
 
         // Keep the recommendation and field arrows visible for their fade-out.
         preview.gameObject.SetActive(tutorialPanel.alpha > 0f && label.text == PlaceHint);
-        deckArrow.Tick(!game.IsGameOver && (intro == Intro.Deck || turnDraw), viewer, fadeStep);
+        deckArrow?.Tick(!game.IsGameOver && (intro == Intro.Deck || turnDraw || effectDrawRemaining > 0), viewer, fadeStep);
         foreach (var arrow in fieldArrows) arrow.Tick(placing, viewer, fadeStep);
         turnArrow.Tick(firstPlayTurn, viewer, fadeStep);
     }
@@ -186,9 +191,10 @@ public sealed class TutorialManager : MonoBehaviour
         return true;
     }
 
-    private string GetHint(GameManager game, bool placing, bool turnDraw)
+    private string GetHint(GameManager game, bool placing, bool turnDraw, int effectDrawRemaining)
     {
         if (game.IsGameOver) return session.CombatPlaying ? "" : resultHint;
+        if (effectDrawRemaining > 0) return $"카드를 {effectDrawRemaining}장 뽑아주세요";
         if (intro == Intro.Deck) return DeckHint;
         if (intro == Intro.Inspect) return InspectHint;
         if (intro == Intro.Draw) return DrawHint;
@@ -231,7 +237,9 @@ public sealed class TutorialManager : MonoBehaviour
         opponentTip = OpponentTip.Health;
         opponentTipTime = 0f;
         endedFirstTurn = game.Board.me.ownTurnCount >= 2;
-        weaponUsed = spellSeen = waitingForTurnDraw = false;
+        weaponUsed = spellSeen = false;
+        turnDrawUntil = 0f;
+        effectDrawStart = effectDrawTarget = 0;
         spellTime = 0f;
         match.OnGameOver += CaptureResult;
         match.OnWeaponEquipped += OnWeaponUsed;
@@ -245,11 +253,22 @@ public sealed class TutorialManager : MonoBehaviour
         if (phase == TurnPhase.EndTurn)
         {
             endedFirstTurn = true;
-            waitingForTurnDraw = false;
+            turnDrawUntil = 0f;
+            effectDrawStart = effectDrawTarget = 0;
         }
         if (shortTutorial || phase != TurnPhase.TurnStart || match.Board.me.ownTurnCount < 2) return;
         confirmedAtTurnStart = VRGameSession.ConfirmedPhysicalDraws(PlayerSide.Me);
-        waitingForTurnDraw = VRGameSession.PendingPhysicalDraws(PlayerSide.Me) > 0;
+        if (VRGameSession.PendingPhysicalDraws(PlayerSide.Me) > 0)
+            turnDrawUntil = Time.unscaledTime + TurnDrawArrowDuration;
+    }
+
+    private void OnDrawsAllocated(GameManager game, PlayerSide side, int count)
+    {
+        if (game != match || side != PlayerSide.Me || game.State.CurrentPhase != TurnPhase.Main) return;
+        int confirmed = VRGameSession.ConfirmedPhysicalDraws(side);
+        int turnDraw = Time.unscaledTime < turnDrawUntil && confirmed == confirmedAtTurnStart ? 1 : 0;
+        if (effectDrawTarget <= confirmed) effectDrawStart = confirmed + turnDraw;
+        effectDrawTarget = Mathf.Max(effectDrawTarget, confirmed + turnDraw) + count;
     }
 
     private void OnCardDrawn(int id)
@@ -299,6 +318,7 @@ public sealed class TutorialManager : MonoBehaviour
 
     private void OnDestroy()
     {
+        VRGameSession.PhysicalDrawsAllocated -= OnDrawsAllocated;
         if (network != null) network.OnLoadStartSceneReceived -= LoadStartScene;
         if (!shortTutorial && deck != null) deck.CardDrawn -= OnCardDrawn;
         Unbind();

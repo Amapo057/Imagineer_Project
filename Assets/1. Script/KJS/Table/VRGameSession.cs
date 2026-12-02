@@ -24,6 +24,7 @@ public static class VRGameSession
     private static readonly int[] trackedDeckRemaining = new int[2];
     private static bool usesTrackedDeck;
     internal static event System.Action<PlayerSide, int> PhysicalFatigueApplied;
+    internal static event System.Action<GameManager, PlayerSide, int> PhysicalDrawsAllocated;
 
     private static void CreateGame(PlayerSide firstPlayer, bool trackDeck = false, int startingMana = 1,
         IReadOnlyList<CardData> botDeck = null)
@@ -44,6 +45,7 @@ public static class VRGameSession
         {
             if (botDeck != null && side == PlayerSide.Opponent) return;
             int i = (int)side;
+            int previousPending = pendingDraws[i];
             if (usesTrackedDeck)
             {
                 int handSpace = instance.Rules.maxHandSize - physicalHands[i] - pendingDraws[i];
@@ -52,21 +54,24 @@ public static class VRGameSession
                 int realDraws = Mathf.Clamp(draws, 0, available);
                 pendingDraws[i] += realDraws;
                 deferredFatigue[i] += draws - realDraws;
-                ApplyConfirmedFatigue(side);
-                return;
             }
-            for (int n = 0; n < count; n++)
+            else
             {
-                // Pending cards already reserve hand space; confirming them grants no extra draws.
-                if (physicalHands[i] + pendingDraws[i] >= instance.Rules.maxHandSize) break;
-                if (allocatedDraws[i] < GameRules.DeckSize)
+                for (int n = 0; n < count; n++)
                 {
-                    pendingDraws[i]++;
-                    allocatedDraws[i]++;
+                    // Pending cards already reserve hand space; confirming them grants no extra draws.
+                    if (physicalHands[i] + pendingDraws[i] >= instance.Rules.maxHandSize) break;
+                    if (allocatedDraws[i] < GameRules.DeckSize)
+                    {
+                        pendingDraws[i]++;
+                        allocatedDraws[i]++;
+                    }
+                    else deferredFatigue[i]++;
                 }
-                else deferredFatigue[i]++;
             }
             ApplyConfirmedFatigue(side);
+            int added = pendingDraws[i] - previousPending;
+            if (added > 0) PhysicalDrawsAllocated?.Invoke(instance, side, added);
         };
         if (startingMana > 1)
         {
